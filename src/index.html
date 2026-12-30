@@ -1,0 +1,20 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob: 'self'; font-src data:; worker-src 'self'; manifest-src 'self'; connect-src 'self' https://phone-books.local https://huggingface.co https://*.hf.co https://*.huggingface.co https://cdn.jsdelivr.net https://unpkg.com; child-src 'self'">
+<title>epub-reader</title><!--web--><style>/*CSS*/</style></head>
+<body>
+<header><div class="brand"><i data-icon="book-open"></i>epub-reader</div>
+<button id="panel" title="Toggle contents" data-icon="panel-left"></button><span id="running"></span>
+<button id="search" title="Find in book" data-icon="search"></button><button id="bookmark" title="Bookmark this page" data-icon="bookmark"></button><button id="appearance" title="Reading settings">Aa</button><button id="darkMode" class="switch" type="button" role="switch" aria-checked="true" aria-label="Dark mode"><span></span></button>
+<button id="dictionary" title="Dictionary"><i data-icon="book-a"></i><span>Dictionary</span></button></header>
+<div id="layout"><div id="shade"></div><aside>
+<div id="book"><div id="cover"></div><div><strong id="title"></strong><small id="author"></small></div></div>
+<nav><button class="active" id="contents">Contents</button><button id="marks">Bookmarks</button></nav>
+<div id="chapters"></div><div class="bottom"><button class="primary" id="open"><i data-icon="folder-open"></i>Open EPUB</button><button id="library" title="Library" data-icon="library"></button></div></aside>
+<main><div id="scroll"><article id="page" tabindex="0"></article></div>
+<footer><button title="Previous chapter" id="prev" data-icon="chevron-left"></button><span id="chapter"></span><input type="range" min="0" max="1000" id="progress" aria-label="Reading progress"><span id="percent"></span><button title="Next chapter" id="next" data-icon="chevron-right"></button></footer>
+</main></div>
+<div id="overlay" hidden><section id="dialog" role="dialog" aria-modal="true"><div class="bar"><h2></h2><button id="close" title="Close" data-icon="x"></button></div><div id="controls"></div></section></div>
+<section id="meaning" role="status" hidden aria-live="polite"></section><div id="toast" role="status" hidden></div>
+<input id="epub" hidden type="file" accept=".epub,application/epub+zip" multiple><input id="dict" type="file" hidden multiple>
+WSD_DATA DICTIONARY_DATA<script>/*APP*/</script></body></html>

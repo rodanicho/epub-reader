@@ -1,0 +1,19 @@
+Wiktionary-derived bundled dictionary — attribution and license
+
+The bundled dictionary definitions are derived from English Wiktionary
+(https://en.wiktionary.org/), snapshot 2026-11-01 (export date 2026-11-15),
+via the xxyzz/wiktionary_stardict StarDict export, release 20261115
+(https://github.com/xxyzz/wiktionary_stardict). The underlying content is the
+work of Wiktionary contributors, licensed under Creative Commons
+Attribution-ShareAlike 4.0 International (CC BY-SA 4.0):
+https://creativecommons.org/licenses/by-sa/4.0/
+
+Modifications: only the single first definition per headword and part of
+speech was extracted; markup, citations, references and examples were removed;
+parts of speech were selected and ordered; inflected forms were mapped to
+lemma definitions; and unused entries were omitted. This adapted dictionary is
+likewise offered under CC BY-SA 4.0.
+
+The xxyzz/wiktionary_stardict export scripts are a separate work licensed
+under GPL-3.0-or-later (see its repository). The full CC BY-SA 4.0 legal code
+follows below and is also available at the license URL above.
