@@ -113,6 +113,16 @@ async function main(){
     assert.match(await lookupIn('up','She was getting up from her chair.'),/standing position/);
     assert.match(await lookupIn('got up','She got up from her chair.'),/standing position/);
     assert.match(await lookupIn('getting up','She was getting up when her alarm rang.'),/rise from one's bed/);
+    for(const typo of ['paramillitary','paramilitray','paramilitry','paramilixary']){
+      assert.match(await lookupIn(typo,`It was a ${typo} training camp.`),/group of civilians trained/i,typo);
+    }
+    assert.match(await lookupIn('beutiful','A beutiful painting.'),/beauty/i);
+    assert.match(await lookupIn('their','He walked over their to collect his belongings.'),/belonging/i);
+    assert.match(await lookupIn('Beutiful','She met Beutiful yesterday.'),/No definition found/);
+    for(const target of ['gettting up','gettting','up']){
+      assert.match(await lookupIn(target,'She was gettting up from her chair.'),/standing position/,target);
+      assert.equal(await page.locator('#meaning').isVisible(),true);
+    }
     await context.setOffline(false);
     // Context-aware sense selection: pure helpers (sentence extraction, logit ranking, prompt format).
     const wsdInfo=await page.evaluate(()=>{

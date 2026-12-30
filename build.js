@@ -40,7 +40,16 @@ async function main(){
   for(const word of Object.keys(parsed)){const c=word.charAt(0),k=/[a-z]/.test(c)?c:'_';(shards[k]||(shards[k]=Object.create(null)))[word]=parsed[word]}
   const count=Object.keys(parsed).length;
   const shardIds='abcdefghijklmnopqrstuvwxyz_'.split('').filter(k=>shards[k]);
-  const shardTags=shardIds.map(k=>`<script type="text/plain" id="words-${k}">${b64(gzipSync(JSON.stringify(shards[k]),{level:9}))}</script>`).join('');
+  // Dictionary prose provides a small, reproducible frequency prior without a second corpus.
+  const counts=new Map();
+  for(const gloss of Object.values(parsed)){
+    for(const term of gloss.toLowerCase().match(/[a-z]{4,32}/g)||[]){
+      if(Object.hasOwn(parsed,term))counts.set(term,(counts.get(term)||0)+1);
+    }
+  }
+  const common=Object.fromEntries([...counts].filter(pair=>pair[1]>=3));
+  const shardTags=`<script type="text/plain" id="spelling">${b64(gzipSync(JSON.stringify(common),{level:9}))}</script>`+
+    shardIds.map(k=>`<script type="text/plain" id="words-${k}">${b64(gzipSync(JSON.stringify(shards[k]),{level:9}))}</script>`).join('');
   const pack=await require('esbuild').build({entryPoints:['src/app.js'],bundle:true,write:false,target:['chrome55','safari11'],minify:true,charset:'utf8'});
   const bundle={outputFiles:pack.outputFiles};
   // Optional context model: runtime scripts are compiled separately (for modern browsers, outside the

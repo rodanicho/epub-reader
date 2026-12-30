@@ -2,6 +2,7 @@ import {gunzipSync,strFromU8} from 'fflate';
 import {epub,readFile,dictionary,normalize,candidates} from './files';
 import {createWsd} from './wsd';
 import {orderSenses} from './senses';
+import {suggest} from './spelling';
 const $=id=>document.getElementById(id);
 const icon=id=>assets.icons[id]||'';
 for(const node of document.querySelectorAll('[data-icon]'))node.innerHTML=icon(node.dataset.icon);
@@ -367,6 +368,11 @@ $('search').onclick=()=>{
 const SHARD_IDS='abcdefghijklmnopqrstuvwxyz_'.split(''),SHARD_LIMIT=4;
 const shardCache=new Map(),shardLoads=new Map();
 function shardId(word){const c=word.charAt(0);return /[a-z]/.test(c)?c:'_'}
+function unpackWords(node){
+  const raw=atob(node.textContent.trim()),bytes=new Uint8Array(raw.length);
+  for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);
+  return JSON.parse(strFromU8(gunzipSync(bytes)));
+}
 function loadShard(id){
   if(shardCache.has(id)){const hit=shardCache.get(id);shardCache.delete(id);shardCache.set(id,hit);return Promise.resolve(hit)}
   if(shardLoads.has(id))return shardLoads.get(id);
@@ -375,8 +381,7 @@ function loadShard(id){
       shardLoads.delete(id);
       try{
         const node=$('words-'+id);if(!node)return resolve(null);
-        const raw=atob(node.textContent.trim()),bytes=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);
-        const words=JSON.parse(strFromU8(gunzipSync(bytes)));
+        const words=unpackWords(node);
         shardCache.set(id,words);
         while(shardCache.size>SHARD_LIMIT)shardCache.delete(shardCache.keys().next().value);
         resolve(words);
@@ -418,7 +423,8 @@ function cleanSense(text){
   return t.slice(0,end).replace(/\s*\[(?:from|since|first attested|attested since|c\.|circa)\b[^\]]*\]/gi,'').replace(/\s*\[\s*\d+(?:st|nd|rd|th)\s*c\.?[^\]]*\]/gi,'').replace(/\s+/g,' ').trim();
 }
 async function findSenses(key,win,token,phrasal=false){
-  const forms=[...new Set(candidates(key))].filter(Boolean);
+  // Triple letters can produce unrelated stems when stripping -ing or -ed.
+  const forms=/([a-z])\1\1/.test(key)?[key]:[...new Set(candidates(key))].filter(Boolean);
   const space=key.indexOf(' ');
   if(space>0){
     const first=key.slice(0,space);
@@ -460,6 +466,22 @@ async function findSenses(key,win,token,phrasal=false){
 }
 const particles=/^(?:about|across|along|around|away|back|by|down|in|off|on|out|over|round|through|up)$/i;
 const determiner=/\b(?:a|an|the|this|that|these|those|my|your|his|her|its|our|their)\s+(?:own\s+)?$/i;
+let frequencies;
+async function retrySpelling(original,win,token,phrasal=false){
+  const parts=original.trim().split(/\s+/),first=parts[0];
+  if(parts.length>2||parts.length===2&&!particles.test(parts[1]))return;
+  if(!/^[a-zA-Z][a-z]{4,31}$/.test(first)||(/^[A-Z]/.test(first)&&win?.sentenceBefore.trim()))return;
+  const key=first.toLowerCase(),shard=await loadShard(key[0]);
+  if(token!==lookupToken||!shard||Object.prototype.hasOwnProperty.call(shard,key))return;
+  if(custom.some(d=>d.enabled!==false&&Object.prototype.hasOwnProperty.call(d.words,key)))return;
+  if(!frequencies)frequencies=unpackWords($('spelling'));
+  const correction=suggest(key,shard,frequencies,win);
+  if(!correction)return;
+  parts[0]=correction;
+  const corrected=normalize(parts.join(' '));
+  const result=await findSenses(corrected,win,token,phrasal);
+  if(result?.senses.length)return {...result,corrected};
+}
 function rangeFromOffsets(block,start,end){
   const range=document.createRange(), walker=document.createTreeWalker(block,NodeFilter.SHOW_TEXT);
   let node, offset=0, started=false;
@@ -493,6 +515,8 @@ async function lookup(query,rect,context,tapped=false){
     if(phrase){
       hit=await findSenses(normalize(phrase),win,token,true);
       if(token!==lookupToken)return;
+      if(!hit.senses.length)hit=await retrySpelling(phrase,win,token,true)||hit;
+      if(token!==lookupToken)return;
       if(hit.senses.length){
         const range=tapped&&win.block&&rangeFromOffsets(win.block,start,end);
         if(range){highlightRange(range);rect=range.getBoundingClientRect()}
@@ -501,7 +525,9 @@ async function lookup(query,rect,context,tapped=false){
     }
   }
   if(!hit||!hit.senses.length)hit=await findSenses(key,win,token);
+  if(token===lookupToken&&!hit.senses.length)hit=await retrySpelling(word,win,token)||hit;
   if(token!==lookupToken||(!hit.senses.length&&key.includes(' ')))return;
+  if(hit.corrected&&win)win.fullMarked=win.fullMarked.replace(/\*[^*]+\*/,()=>'*'+hit.corrected+'*');
   const ordered=orderSenses(hit.senses,win,hit.head);
   let definition=ordered[0]||'No definition found.';
   if(token!==lookupToken)return;

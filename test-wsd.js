@@ -43,7 +43,7 @@ async function main() {
     await page.route('https://cdn.jsdelivr.net/**', remoteWasm);
     await page.route('https://unpkg.com/**', remoteWasm);
     await page.goto(base + '/');
-    await page.waitForFunction(() => window.epubReader && document.querySelector('#page p'));
+    await page.waitForFunction(() => window.epubReader?.wsd.state().initialized && document.querySelector('#page p'));
     const state = () => page.evaluate(() => window.epubReader.wsd.state());
     const modelKeys = () => page.evaluate(() => new Promise((resolve, reject) => {
       const req = indexedDB.open('epub-reader');
