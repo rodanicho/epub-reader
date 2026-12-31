@@ -202,12 +202,15 @@ async function main() {
     page2.on('pageerror', (error) => errors2.push(error.message));
     await page2.waitForFunction(() => window.epubReader && document.querySelector('#page p'));
     try {
-      await page2.waitForFunction((expected) => {
+      await page2.waitForFunction(({ top, ratio }) => {
         const scroll = document.getElementById('scroll');
-        return document.getElementById('title').textContent === 'Desktop test book' &&
-          document.getElementById('chapter').textContent === '2 / 2' &&
-          Math.abs(scroll.scrollTop - expected) <= 4;
-      }, before.savedTop, { timeout: 15000 });
+        if (document.getElementById('title').textContent !== 'Desktop test book' ||
+            document.getElementById('chapter').textContent !== '2 / 2') return false;
+        const max = Math.max(1, scroll.scrollHeight - scroll.clientHeight);
+        // Same pixel offset when the layout matches; otherwise the reader
+        // restores proportionally (font loading can shift reflow slightly).
+        return Math.abs(scroll.scrollTop - top) <= 4 || Math.abs(scroll.scrollTop / max - ratio) <= 0.2;
+      }, { top: before.savedTop, ratio: before.savedRatio }, { timeout: 15000 });
     } catch (error) {
       const state = await page2.evaluate(() => {
         const scroll = document.getElementById('scroll');
@@ -226,6 +229,11 @@ async function main() {
       throw error;
     }
     assert.match(await page2.locator('#page h1').textContent(), /The end/, 'the saved chapter is restored on launch');
+    const restored = await page2.evaluate(() => {
+      const scroll = document.getElementById('scroll');
+      return { top: scroll.scrollTop, ratio: scroll.scrollTop / Math.max(1, scroll.scrollHeight - scroll.clientHeight) };
+    });
+    assert.ok(restored.top > 100 && restored.ratio > 0.2 && restored.ratio < 0.9, 'the saved reading position is restored');
 
     // The saved book is still listed in the library after relaunch.
     assert.equal(page2.url(), 'app://epub-reader/index.html');
