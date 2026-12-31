@@ -139,6 +139,7 @@ async function main(){
       assert.match(controls,/Text size.*Typeface.*Line spacing/);
       assert.doesNotMatch(controls,/dictionary|import|download|model|context-aware/i);
       assert.equal(await reader.locator('#dictionary,#dict,.wsd-section,script[id^="wsd-"]').count(),0);
+      assert.equal(await reader.locator('#library').count(),0,'the separate Library button is removed');
       assert.deepEqual(await reader.locator('input[type=file]').evaluateAll(nodes=>nodes.map(n=>n.id)),['epub']);
     };
     await checkSettings(page);
@@ -180,7 +181,8 @@ async function main(){
     await clickEmpty();
     assert.equal((await deskChrome()).hidden,true,'clicking empty space again hides the bars');
     await clickEmpty();
-    await page.locator('#library').click();await page.getByRole('button',{name:'Alice’s Adventures in Wonderland',exact:true}).click();
+    await page.locator('#open').click();await page.getByRole('heading',{name:'Books',exact:true}).waitFor();
+    await page.getByRole('button',{name:'Alice’s Adventures in Wonderland',exact:true}).click();
     await clickEmpty();
     await page.locator('#search').click();await page.locator('input[type=search]').fill('rabbit');await page.waitForFunction(()=>document.getElementById('controls').querySelector('button.wide'));
     await page.locator('#controls button.wide').first().click();await page.waitForSelector('#page mark');
@@ -289,7 +291,7 @@ async function main(){
     await a.locator('#panel').click();await checkSettings(a);
     await a.locator('#close').click();
     await a.locator('#shade').click({position:{x:370,y:400}});
-    await a.locator('#panel').click();await a.locator('#library').click();
+    await a.locator('#panel').click();await a.locator('#open').click();
     await a.getByRole('button',{name:'Allow access',exact:true}).click();
     await a.waitForFunction(()=>document.querySelector('.phone-cover img')?.naturalWidth>0);
     assert.match(await a.locator('#controls .section-head').textContent(),/On this phone/);
@@ -335,7 +337,7 @@ async function main(){
     await pc.goto('file:///'+path.join(base,'epub-reader.html').replace(/\\/g,'/'));
     await pc.waitForFunction(()=>window.epubReader&&document.querySelector('#page p'));
     await pc.mouse.click(1400,500);await pc.waitForTimeout(460);
-    await pc.locator('#library').click();
+    await pc.locator('#open').click();
     assert.equal(await pc.locator('#dialog h2').textContent(),'Books');
     await pc.waitForFunction(()=>document.querySelector('#controls .pc-books'));
     assert.match(await pc.locator('#controls').textContent(),/On this PC/);
@@ -352,7 +354,7 @@ async function main(){
     assert.equal(await pc.evaluate(()=>document.getElementById('overlay').hidden),true);
     assert.equal(await pc.evaluate(()=>document.body.classList.contains('chrome-hidden')),true);
     await pc.mouse.click(1400,500);await pc.waitForTimeout(460);
-    await pc.locator('#library').click();
+    await pc.locator('#open').click();
     await pc.waitForFunction(()=>document.querySelector('#controls .folder-line'));
     assert.match(await pc.locator('#controls .folder-line').textContent(),/My Books/);
     assert.deepEqual(pcErrors,[]);

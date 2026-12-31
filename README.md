@@ -9,7 +9,7 @@ On Android, choose **Allow access** in the library to browse EPUBs already on yo
 ## How to use it
 
 1. **Show the controls** by tapping or clicking an empty page margin. Tap or click again to hide them.
-2. **Open a book** with **Open EPUB**, or try the included *Alice’s Adventures in Wonderland*.
+2. **Open EPUB** shows your library, including books on your phone or PC and the included *Alice’s Adventures in Wonderland*.
 3. **Look up a word** by tapping it on your phone or highlighting it on desktop. To select a phrase on your phone, press and hold. Tap or click outside the definition to close it.
 4. **Change chapters** by swiping left or right on your phone or using the arrow keys on desktop.
 

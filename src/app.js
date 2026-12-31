@@ -181,7 +181,7 @@ $('page').onclick=e=>{
   const a=e.target.closest('a');
   if(a){if(a.dataset.chapter!==undefined){e.preventDefault();showChapter(Number(a.dataset.chapter),0,a.dataset.hash)}return}
 };
-$('open').onclick=()=>$('epub').click();
+$('open').onclick=libraryPanel;
 async function importBook(file){
   if(!/\.epub$/i.test(file.name)&&file.type!=='application/epub+zip')throw Error('Please choose an EPUB file.');
   if(file.size>100*1024*1024)throw Error('Please choose an EPUB under 100 MB.');
@@ -412,7 +412,6 @@ function libraryPanel(){
   }
   $('controls').appendChild(button('Open EPUB files',()=>{close();$('epub').click()},'primary'));
 }
-$('library').onclick=libraryPanel;
 window.__phoneBooks=function(json){
   let items=[];try{items=typeof json==='string'?JSON.parse(json):json}catch(e){}
   const list=document.querySelector('#controls .phone-books');if(!list)return;
