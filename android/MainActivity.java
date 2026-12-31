@@ -81,11 +81,7 @@ public class MainActivity extends Activity {
                 picker = callback;
                 Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
                 intent.addCategory(Intent.CATEGORY_OPENABLE);
-                boolean epubPicker = false;
-                for (String type : params.getAcceptTypes()) {
-                    if ("application/epub+zip".equals(type) || ".epub".equals(type)) epubPicker = true;
-                }
-                intent.setType(epubPicker ? "application/epub+zip" : "*/*");
+                intent.setType("application/epub+zip");
                 intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE);
                 try { startActivityForResult(intent, 40); }
                 catch(Exception e) { picker.onReceiveValue(null); picker=null; Toast.makeText(MainActivity.this,"Install a file picker to open books.",Toast.LENGTH_LONG).show(); }

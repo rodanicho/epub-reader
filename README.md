@@ -2,7 +2,7 @@
 
 Read DRM-free EPUB books offline on Android or in a desktop browser. Tap or highlight a word or phrase to see one definition beside the text. The reader uses the surrounding sentence to choose the most likely meaning.
 
-**[Download the Android APK](https://github.com/rodanicho/epub-reader/releases/latest/download/epub-reader.apk)** and open it on your phone to install. The app needs no internet connection or model download.
+**[Download the Android APK](https://github.com/rodanicho/epub-reader/releases/latest/download/epub-reader.apk)** and open it on your phone to install. Definitions are built in and work offline.
 
 On Android, choose **Allow access** in the library to browse EPUBs already on your phone. Tap a cover to open a book in place, or use **Continue reading** to return to your last book. The reader saves your place in each book automatically.
 

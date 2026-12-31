@@ -1,4 +1,4 @@
-import {unzipSync, gunzipSync, inflateSync, strFromU8} from 'fflate';
+import {unzipSync, strFromU8} from 'fflate';
 
 export const readFile=file=>new Promise((resolve,reject)=>{
   const reader=new FileReader();
@@ -55,23 +55,6 @@ function dataUrl(bytes){
 function image(bytes){
   const type=mime(bytes);
   return type?URL.createObjectURL(new Blob([bytes],{type})):'';
-}
-function gunzipAny(bytes){
-  try{return gunzipSync(bytes)}catch(error){
-    if(bytes[0]!==0x1f||bytes[1]!==0x8b)throw error;
-    let at=10;const flags=bytes[3];
-    if(flags&4){at+=2+(bytes[at]|bytes[at+1]<<8)}
-    if(flags&8)while(bytes[at++]);
-    if(flags&16)while(bytes[at++]);
-    if(flags&2)at+=2;
-    return inflateSync(bytes.subarray(at));
-  }
-}
-export function bundled(base64){
-  const binary=atob(base64.replace(/\s+/g,''));
-  const bytes=new Uint8Array(binary.length);
-  for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
-  return JSON.parse(strFromU8(gunzipAny(bytes)));
 }
 const tags='p div h1 h2 h3 h4 h5 h6 section article aside figure figcaption strong em b i br hr blockquote sup sub span small pre code table thead tbody tfoot tr th td ol ul li dl dt dd ruby rt rp abbr cite q s u a bdi bdo'.split(' ');
 function packagePath(container){return attr(all(parse(container),'rootfile')[0],'full-path')}
@@ -184,60 +167,4 @@ export function candidates(query){
     const stem=query.replace(/(ing|ed)$/,'');list.push(stem,stem+'e',stem.replace(/(.)\1$/,'$1'),stem.replace(/i$/,'y'));
   }
   return list;
-}
-export function dictionary(files){
-  const words=Object.create(null);
-  let name=Object.keys(files)[0].replace(/\.[^.]+$/,'');
-  const add=(word,meaning)=>{
-    const key=normalize(word);
-    if(key&&meaning)words[key]=(words[key]?words[key]+'\n':'')+meaning.trim();
-  };
-  if(/\.zip$/i.test(Object.keys(files)[0]))files=unpack(files[Object.keys(files)[0]],s=>/\.(ifo|idx(?:\.gz)?|dict(?:\.dz)?|syn|tsv|json)$/i.test(s));
-  const first=Object.keys(files).find(s=>/\.(ifo|json|tsv)$/i.test(s));
-  if(!first)throw Error('Choose a StarDict ZIP, .ifo + .idx + .dict files together, TSV, or JSON.');
-  if(/\.json$/i.test(first)){
-    const json=JSON.parse(strFromU8(files[first]).replace(/^\uFEFF/,''));
-    for(const key of Object.keys(json))if(typeof json[key]==='string')add(key,json[key]);
-  }else if(/\.tsv$/i.test(first)){
-    for(const line of strFromU8(files[first]).split(/\r?\n/)){
-      const split=line.indexOf('\t');if(split>0)add(line.slice(0,split),line.slice(split+1).replace(/\\n/g,'\n'));
-    }
-  }else{
-    const base=first.slice(0,-4), info=strFromU8(files[first]);
-    const prop=k=>(info.match(new RegExp('^'+k+'=(.*)$','m'))||['',''])[1].trim();
-    name=prop('bookname')||base;
-    if(prop('idxoffsetbits')==='64')throw Error('Use a StarDict dictionary with 32-bit offsets.');
-    const unpacked=(suffix,ext)=>files[base+suffix]||(files[base+suffix+ext]&&gunzipAny(files[base+suffix+ext]));
-    const idx=unpacked('.idx','.gz'), dict=unpacked('.dict','.dz');
-    if(!idx||!dict)throw Error('The matching .idx and .dict or .dict.dz files are required.');
-    const seq=prop('sametypesequence');
-    const u32=(data,pos)=>new DataView(data.buffer,data.byteOffset+pos,4).getUint32(0);
-    const keys=[];
-    for(let p=0;p<idx.length;){
-      const z=idx.indexOf(0,p);if(z<0)throw Error('Invalid StarDict index.');
-      const key=strFromU8(idx.subarray(p,z));keys.push(key);
-      let start=u32(idx,z+1);const end=start+u32(idx,z+5);p=z+9;
-      if(end>dict.length)throw Error('Invalid StarDict entry.');
-      for(let j=0;start<end&&(!seq||j<seq.length);j++){
-        const type=seq?seq[j]:String.fromCharCode(dict[start++]);
-        const binary=/[A-Z]/.test(type);
-        let stop=end;
-        if(!seq||j<seq.length-1){
-          if(binary){stop=start+4+u32(dict,start);start+=4}
-          else{stop=dict.indexOf(0,start);if(stop<0||stop>end)stop=end}
-        }
-        if(!binary){
-          let value=strFromU8(dict.subarray(start,stop));
-          if('ghxk'.includes(type))value=value.replace(/<br\s*\/?>|<\/(?:p|div|def)>/gi,'\n').replace(/<[^>]*>/g,'').replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&nbsp;/g,' ');
-          add(key,value);
-        }
-        start=stop+(binary?0:1);
-      }
-    }
-    const syn=files[base+'.syn'];
-    if(syn)for(let p=0;p<syn.length;){const z=syn.indexOf(0,p);if(z<0)break;const key=keys[u32(syn,z+1)];if(key)add(strFromU8(syn.subarray(p,z)),words[normalize(key)]);p=z+5}
-  }
-  const count=Object.keys(words).length;
-  if(!count)throw Error('No text definitions found.');
-  return {name,words,count};
 }

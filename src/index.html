@@ -1,7 +1,7 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#000000" id="themeColor">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob: 'self'; font-src data:; worker-src 'self'; manifest-src 'self'; connect-src 'self' https://phone-books.local https://huggingface.co https://*.hf.co https://*.huggingface.co https://cdn.jsdelivr.net https://unpkg.com; child-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob: 'self'; font-src data:; worker-src 'self'; manifest-src 'self'; connect-src 'self' https://phone-books.local; child-src 'self'">
 <title>epub-reader</title><!--web--><style>/*CSS*/</style></head>
 <body>
 <header><div class="brand"><i data-icon="book-open"></i>epub-reader</div>
@@ -17,5 +17,5 @@
 </main></div>
 <div id="overlay" hidden><section id="dialog" role="dialog" aria-modal="true"><div class="bar"><h2></h2><button id="close" title="Close" data-icon="x"></button></div><div id="controls"></div></section></div>
 <section id="meaning" role="status" hidden aria-live="polite"></section><div id="toast" role="status" hidden></div>
-<input id="epub" hidden type="file" accept=".epub,application/epub+zip" multiple><input id="dict" type="file" hidden multiple>
-WSD_DATA DICTIONARY_DATA<script>/*APP*/</script></body></html>
+<input id="epub" hidden type="file" accept=".epub,application/epub+zip" multiple>
+DICTIONARY_DATA<script>/*APP*/</script></body></html>

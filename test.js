@@ -64,7 +64,7 @@ async function main(){
     await lookupCase('been','auxiliary',/Past tense/i);
     await lookupCase('does','syntactic marker',/of doe/i);
     await lookupCase('knew','perceive');
-    // Select the word in the actual chapter, with no model installed and no network.
+    // Select the word in the actual chapter while offline.
     await context.setOffline(true);
     await page.evaluate(()=>{
       const walker=document.createTreeWalker(document.getElementById('page'),NodeFilter.SHOW_TEXT);
@@ -127,53 +127,23 @@ async function main(){
       assert.equal(await page.locator('#meaning').isVisible(),true);
     }
     await context.setOffline(false);
-    // Context-aware sense selection: pure helpers (sentence extraction, logit ranking, prompt format).
-    const wsdInfo=await page.evaluate(()=>{
-      const w=window.epubReader.wsd;
-      const alice=w.contextFromText('Alice was beginning to get very tired of sitting by her sister on the bank, and of having nothing to do: once or twice she had peeped into the book her sister was reading, but it had no pictures or conversations in it.','peeped');
-      const logits=new Array(128).fill(-20);logits[1]=9;logits[0]=5;logits[3]=1;
-      const ranked=w.rankByLogits(logits,3,w.format);
-      const none=new Array(128).fill(-20);none[w.format.nota_index]=12;none[0]=4;
-      const noneRanked=w.rankByLogits(none,3,w.format);
-      const short=[...logits];short[1]=0;short[0]=5;short[3]=-20;short[2]=5;
-      const tie=w.rankByLogits(short,3,w.format);
-      return {alice,ranked,noneRanked,tie,prompt:w.buildWsdPrompt('she had *peeped* into the book',['To make a sound.','To look furtively.'],w.format),state:w.state()};
-    });
-    assert.equal(wsdInfo.alice.marked,'once or twice she had *peeped* into the book her sister was reading.');
-    assert.equal(wsdInfo.alice.plain,'once or twice she had peeped into the book her sister was reading.');
-    assert.deepEqual(wsdInfo.ranked.order,[1,0,2]);
-    assert.equal(wsdInfo.noneRanked,null,'none-of-the-above keeps the word-matching order');
-    assert.deepEqual(wsdInfo.tie.order,[0,2,1],'ties keep dictionary order');
-    assert.match(wsdInfo.prompt,/^she had \*peeped\* into the book\nA\. To make a sound\.\nB\. To look furtively\.\n[^\n]+\. none of the above\n\[unused0\] \[MASK\]$/);
-    assert.deepEqual([wsdInfo.state.phase,wsdInfo.state.hasModel,wsdInfo.state.enabled,wsdInfo.state.supported,wsdInfo.state.eligible],['off',false,false,true,false]);
-    // An installed model can make the final choice without exposing its status or alternatives.
-    await page.evaluate(()=>{
-      window.__ranked=[];
-      window.epubReader.wsd.setTestRanker((senses,marked)=>{
-        window.__ranked.push({marked,hidden:document.getElementById('meaning').hidden});
-        return senses.filter(s=>/concealment/i.test(s)).concat(senses.filter(s=>!/concealment/i.test(s)));
-      });
-    });
-    const sentence='She had peeped into the book her sister was reading.';
-    assert.match(await lookupIn('peeped',sentence),/look forth from concealment/);
-    assert.match(await lookupIn('peeped',sentence),/look forth from concealment/);
-    assert.deepEqual(await page.evaluate(()=>window.__ranked),[{marked:'She had *peeped* into the book her sister was reading.',hidden:false}]);
-    await page.evaluate(()=>window.epubReader.wsd.setTestRanker(null));
     await lookupCase('began','initiate');
     // these/those: best sense contains "indicating"/"indicated" in its text
     await lookupCase('these','Plural of this',/Past tense/);
     await lookupCase('those','Plural of that',/Past tense/);
     await lookupCase('qzxvbn','No definition found',/Past tense/);
     await page.keyboard.press('Escape');
-    assert.equal(await page.locator('header #dictionary').count(),0);
-    await page.locator('#appearance').click();
-    await page.locator('#dictionary').click();
-    await page.waitForFunction(()=>document.getElementById('controls').textContent.includes('Wiktionary (English)'));
-    const dictPanel=await page.locator('#controls').textContent();
-    assert.match(dictPanel,/words/);assert.doesNotMatch(dictPanel,/Webster/i);
-    assert.match(dictPanel,/Context-aware definitions/);assert.match(dictPanel,/Download · 208 MB/);
+    const checkSettings=async reader=>{
+      await reader.locator('#appearance').click();
+      const controls=await reader.locator('#controls').textContent();
+      assert.match(controls,/Text size.*Typeface.*Line spacing/);
+      assert.doesNotMatch(controls,/dictionary|import|download|model|context-aware/i);
+      assert.equal(await reader.locator('#dictionary,#dict,.wsd-section,script[id^="wsd-"]').count(),0);
+      assert.deepEqual(await reader.locator('input[type=file]').evaluateAll(nodes=>nodes.map(n=>n.id)),['epub']);
+    };
+    await checkSettings(page);
     assert.ok(await page.evaluate(()=>assets.count)>1000000);
-    await page.getByRole('button',{name:'Dictionary source & licenses',exact:true}).click();
+    await page.getByRole('button',{name:'Sources & licenses',exact:true}).click();
     const licenseText=await page.locator('#controls pre').textContent();
     assert.match(licenseText,/Wiktionary contributors/);
     assert.match(licenseText,/Attribution-ShareAlike 4\.0/);
@@ -195,15 +165,6 @@ async function main(){
     assert.equal((await deskChrome()).hidden,true,'reload returns to full-screen reading');
     await clickEmpty();
     await page.locator('#marks').click();assert.equal(await page.locator('#chapters button').count(),1);
-    const ifo="StarDict's dict ifo file\nversion=2.4.2\nwordcount=1\nidxfilesize=18\nbookname=Pocket Test\nsametypesequence=m\n";
-    const definition=Buffer.from('The joy of discovering something new.');
-    const idx=Buffer.alloc(18);idx.write('curiosity');idx.writeUInt32BE(0,10);idx.writeUInt32BE(definition.length,14);
-    const dictionary=path.join(out,'pocket.zip');fs.writeFileSync(dictionary,zipSync({'pocket.ifo':Buffer.from(ifo),'pocket.idx':idx,'pocket.dict':definition}));
-    await page.locator('#dict').setInputFiles(dictionary);await page.waitForFunction(()=>document.getElementById('controls').textContent.includes('Pocket Test'));
-    await page.locator('#close').click();
-    await page.evaluate(()=>window.epubReader.lookup('curiosity',{left:400,right:450,top:250,bottom:275}));
-    assert.match(await page.locator('#meaning').textContent(),/joy of discovering/);
-    await page.keyboard.press('Escape');
     await page.locator('#prev').click();
     await page.waitForFunction(()=>document.getElementById('page').textContent.includes('Curiosity brings'));
     await page.evaluate(()=>{
@@ -322,16 +283,10 @@ async function main(){
     await a.goto('file:///'+path.join(base,'epub-reader.html').replace(/\\/g,'/'));
     await a.waitForFunction(()=>window.epubReader&&document.querySelector('#page p'));
     assert.equal(await a.evaluate(()=>document.body.classList.contains('chrome-hidden')),true);
-    assert.equal(await a.evaluate(()=>{const s=window.epubReader.wsd.state();return s.android&&!s.supported&&s.issue==='android'}),true);
     await a.getByRole('heading',{name:'Library',exact:true}).waitFor();
     await a.locator('#close').click();
     await a.mouse.click(365,400);
-    await a.locator('#panel').click();await a.locator('#appearance').click();await a.locator('#dictionary').click();
-    await a.waitForFunction(()=>document.querySelector('#controls .wsd-section'));
-    assert.match(await a.locator('#controls .wsd-section').textContent(),/not included in the Android app/i);
-    assert.equal(await a.locator('#controls .wsd-section button').isDisabled(),true,'the Android app cannot download the context model');
-    const apkPage=path.join(__dirname,'android','build','assets','index.html');
-    if(fs.existsSync(apkPage))assert.equal(/id="wsd-/.test(fs.readFileSync(apkPage,'utf8')),false,'the Android package strips the embedded context runtime');
+    await a.locator('#panel').click();await checkSettings(a);
     await a.locator('#close').click();
     await a.locator('#shade').click({position:{x:370,y:400}});
     await a.locator('#panel').click();await a.locator('#library').click();
@@ -404,15 +359,49 @@ async function main(){
     await pcctx.close();
     assert.deepEqual(errors,[]);await context.close();
     const server=http.createServer((req,res)=>{
+      if(req.url==='/setup'){res.setHeader('Content-Type','text/html');return res.end('<!doctype html>')}
       const name=req.url==='/'?'index.html':req.url.slice(1).split('?')[0];const file=path.join(base,'web',path.basename(name));
       if(!fs.existsSync(file)){res.writeHead(404);return res.end()}
       res.setHeader('Content-Type',name.endsWith('.js')?'application/javascript':name.endsWith('.png')?'image/png':name.endsWith('.webmanifest')?'application/manifest+json':'text/html');res.end(fs.readFileSync(file));
     });
     await new Promise(r=>server.listen(0,'127.0.0.1',r));
     try{
-      const ctx=await browser.newContext(),p=await ctx.newPage();await p.goto('http://localhost:'+server.address().port+'/');await p.evaluate(()=>navigator.serviceWorker.ready);await p.reload();await p.waitForFunction(()=>!!navigator.serviceWorker.controller);await ctx.setOffline(true);await p.reload();await p.waitForFunction(()=>document.querySelector('#page p'));await p.evaluate(()=>window.epubReader.lookup('remarkable',{left:200,right:300,top:300,bottom:330}));assert.match(await p.locator('#meaning').textContent(),/Worthy/);await ctx.close();
+      const ctx=await browser.newContext(),p=await ctx.newPage(),origin='http://localhost:'+server.address().port;
+      // Upgrade an existing installation with a saved book and a conflicting custom definition.
+      await p.goto(origin+'/setup');
+      await p.evaluate(bytes=>new Promise((resolve,reject)=>{
+        const req=indexedDB.open('epub-reader',3);
+        req.onerror=()=>reject(req.error);
+        req.onupgradeneeded=()=>{
+          const db=req.result;
+          db.createObjectStore('books',{keyPath:'id'}).put({id:'saved',title:'Offline test book',bytes:new Uint8Array(bytes)});
+          db.createObjectStore('folders',{keyPath:'id'});
+          db.createObjectStore('models',{keyPath:'id'}).put({id:'meta'});
+          db.createObjectStore('dictionaries',{keyPath:'id'}).put({id:'custom',enabled:true,words:{remarkable:'Imported definition'}});
+        };
+        req.onsuccess=()=>{
+          req.result.close();
+          localStorage.setItem('last-book',JSON.stringify('saved'));
+          localStorage.setItem('positions',JSON.stringify({saved:{chapter:1}}));
+          localStorage.setItem('bookmarks',JSON.stringify({saved:[{chapter:1}]}));
+          resolve();
+        };
+      }),Array.from(fs.readFileSync(epub)));
+      await p.goto(origin+'/');await p.evaluate(()=>navigator.serviceWorker.ready);
+      await p.reload();await p.waitForFunction(()=>!!navigator.serviceWorker.controller);
+      await ctx.setOffline(true);await p.reload();await p.waitForFunction(()=>document.querySelector('#page p'));
+      assert.match(await p.locator('#page').textContent(),/Everything stays offline/);
+      assert.equal(await p.locator('#bookmark').evaluate(b=>b.classList.contains('active')),true);
+      assert.equal(await p.evaluate(()=>new Promise((resolve,reject)=>{
+        const req=indexedDB.open('epub-reader');
+        req.onerror=()=>reject(req.error);
+        req.onsuccess=()=>{resolve(req.result.objectStoreNames.contains('models'));req.result.close()};
+      })),false);
+      await p.evaluate(()=>window.epubReader.lookup('remarkable',{left:200,right:300,top:300,bottom:330}));
+      assert.match(await p.locator('#meaning').textContent(),/Worthy/);
+      await ctx.close();
     }finally{server.close()}
-    console.log('PASS: offline standalone, selection lookup, Wiktionary content/attribution, EPUB import/sanitization/navigation, persistence, bookmarks, StarDict import/priority, search, 320/390/768px layouts, full-screen reading bars on desktop and phone, drawer/swipe/tap-to-define/lazy shards, Android phone-books bridge, offline installed web app.');
+    console.log('PASS: offline standalone, selection lookup, Wiktionary content/attribution, EPUB import/sanitization/navigation, persistence, bookmarks, built-in-only definitions, search, 320/390/768px layouts, full-screen reading bars on desktop and phone, drawer/swipe/tap-to-define/lazy shards, Android phone-books bridge, offline installed web app.');
   }finally{await browser.close()}
 }
 main().catch(e=>{console.error(e);process.exitCode=1});

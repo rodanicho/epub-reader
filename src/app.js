@@ -1,6 +1,6 @@
 import {gunzipSync,strFromU8} from 'fflate';
-import {epub,epubPreview,readFile,dictionary,normalize,candidates} from './files';
-import {createWsd} from './wsd';
+import {epub,epubPreview,readFile,normalize,candidates} from './files';
+import {contextFromRange,contextFromSpan,contextFromText} from './context';
 import {orderSenses} from './senses';
 import {suggest} from './spelling';
 const $=id=>document.getElementById(id);
@@ -13,12 +13,17 @@ function load(key,fallback){try{return JSON.parse(localStorage.getItem(key))||fa
 function save(key,value){try{localStorage.setItem(key,JSON.stringify(value))}catch{toast('Storage is full. Changes may not be saved.')}}
 const settings=Object.assign({size:20,dark:true,font:'Text',spacing:1.78},load('settings',{}));
 if(settings.theme){settings.dark=settings.theme==='dark';delete settings.theme}
-let state=load('positions',{}),marks=load('bookmarks',{}),book,id='sample-alice',chapter=0,tab='contents',builtIn,custom=[],selectionTimer,lookupToken=0;
+let state=load('positions',{}),marks=load('bookmarks',{}),book,id='sample-alice',chapter=0,tab='contents',selectionTimer,lookupToken=0;
 let database;
 const db=new Promise(resolve=>{
   if(!window.indexedDB)return resolve(null);
-  const req=indexedDB.open('epub-reader',3);
-  req.onupgradeneeded=()=>{const d=req.result;if(!d.objectStoreNames.contains('books'))d.createObjectStore('books',{keyPath:'id'});if(!d.objectStoreNames.contains('dictionaries'))d.createObjectStore('dictionaries',{keyPath:'id'});if(!d.objectStoreNames.contains('folders'))d.createObjectStore('folders',{keyPath:'id'});if(!d.objectStoreNames.contains('models'))d.createObjectStore('models',{keyPath:'id'})};
+  const req=indexedDB.open('epub-reader',4);
+  req.onupgradeneeded=()=>{
+    const d=req.result;
+    for(const name of ['books','folders'])if(!d.objectStoreNames.contains(name))d.createObjectStore(name,{keyPath:'id'});
+    // Reclaim the old download cache. Leave user-imported files untouched.
+    if(d.objectStoreNames.contains('models'))d.deleteObjectStore('models');
+  };
   // Another tab still holding an older database open can block the upgrade: fall back to session-only reading instead of hanging.
   req.onblocked=()=>resolve(null);
   req.onsuccess=()=>{database=req.result;database.onversionchange=()=>{try{database.close()}catch(e){}database=null};resolve(database)};
@@ -33,9 +38,6 @@ async function store(table,method,value){
     tx.oncomplete=()=>resolve(req.result);tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||Error('Storage unavailable.'));
   });
 }
-// Optional on-device word-sense model (downloaded only on request; see wsd.js).
-const wsd=createWsd({store,assets:assets.wsd,onChange:()=>wsdChanged()});
-const lookupCache=new Map();
 function apply(){
   document.body.classList.toggle('dark',settings.dark);document.body.classList.remove('white');
   $('darkMode').setAttribute('aria-checked',String(!!settings.dark));
@@ -93,9 +95,10 @@ $('appearance').onclick=()=>{
   row('Text size',[button('−',()=>{settings.size=Math.max(14,settings.size-1);value.textContent=settings.size;apply()}),value,button('+',()=>{settings.size=Math.min(32,settings.size+1);value.textContent=settings.size;apply()})]);
   row('Typeface',['Text','Heading','UI'].map((f,i)=>button(['Serif','Book','Sans'][i],()=>{settings.font=f;apply()})));
   row('Line spacing',[button('Compact',()=>{settings.spacing=1.5;apply()}),button('Airy',()=>{settings.spacing=1.85;apply()})]);
-  const dictionarySettings=button('Dictionary settings',dictionaryPanel,'wide');
-  dictionarySettings.id='dictionary';
-  $('controls').appendChild(dictionarySettings);
+  $('controls').appendChild(button('Sources & licenses',()=>{
+    const box=modal('Sources & licenses'),pre=document.createElement('pre');
+    pre.textContent=assets.licenses;box.appendChild(pre);
+  },'wide'));
 };
 function sample(){
   return {title:'Alice’s Adventures in Wonderland',author:'Lewis Carroll',chapters:assets.alice,
@@ -455,7 +458,7 @@ $('search').onclick=()=>{
     };scan();
   };
 };
-const SHARD_IDS='abcdefghijklmnopqrstuvwxyz_'.split(''),SHARD_LIMIT=4;
+const SHARD_LIMIT=4;
 const shardCache=new Map(),shardLoads=new Map();
 function shardId(word){const c=word.charAt(0);return /[a-z]/.test(c)?c:'_'}
 function unpackWords(node){
@@ -479,11 +482,6 @@ function loadShard(id){
     },0);
   });
   shardLoads.set(id,job);return job;
-}
-async function loadDictionary(){
-  const all={};
-  for(const id of SHARD_IDS)if($('words-'+id))Object.assign(all,await loadShard(id));
-  return all;
 }
 const tapMarks=[];
 function clearTapHighlight(){
@@ -529,14 +527,11 @@ async function findSenses(key,win,token,phrasal=false){
   let senses=[];
   let head=key;
   for(const form of forms){
-    const imported=custom.find(dict=>dict.enabled!==false&&Object.prototype.hasOwnProperty.call(dict.words,form));
-    let entry=imported&&!senses.length?imported.words[form]:null;
-    if(!entry){
-      try{
-        const shard=await loadShard(shardId(form));
-        if(shard&&Object.prototype.hasOwnProperty.call(shard,form))entry=shard[form];
-      }catch(e){console.error(e)}
-    }
+    let entry;
+    try{
+      const shard=await loadShard(shardId(form));
+      if(shard&&Object.prototype.hasOwnProperty.call(shard,form))entry=shard[form];
+    }catch(e){console.error(e)}
     if(token!==lookupToken)return;
     if(!entry)continue;
     let found=entry.split('\n').map(cleanSense).filter(Boolean);
@@ -545,7 +540,7 @@ async function findSenses(key,win,token,phrasal=false){
     if(!senses.length){
       senses=found;
       head=form;
-      if(imported||!win||form!==key||!/(?:ed|ing)$/.test(key)||found.length>3)break;
+      if(!win||form!==key||!/(?:ed|ing)$/.test(key)||found.length>3)break;
     }else{
       // A thin inflected entry can omit the sense used in the sentence.
       senses=senses.concat(found);
@@ -563,14 +558,13 @@ async function retrySpelling(original,win,token,phrasal=false){
   if(!/^[a-zA-Z][a-z]{4,31}$/.test(first)||(/^[A-Z]/.test(first)&&win?.sentenceBefore.trim()))return;
   const key=first.toLowerCase(),shard=await loadShard(key[0]);
   if(token!==lookupToken||!shard||Object.prototype.hasOwnProperty.call(shard,key))return;
-  if(custom.some(d=>d.enabled!==false&&Object.prototype.hasOwnProperty.call(d.words,key)))return;
   if(!frequencies)frequencies=unpackWords($('spelling'));
   const correction=suggest(key,shard,frequencies,win);
   if(!correction)return;
   parts[0]=correction;
   const corrected=normalize(parts.join(' '));
   const result=await findSenses(corrected,win,token,phrasal);
-  if(result?.senses.length)return {...result,corrected};
+  if(result?.senses.length)return result;
 }
 function rangeFromOffsets(block,start,end){
   const range=document.createRange(), walker=document.createTreeWalker(block,NodeFilter.SHOW_TEXT);
@@ -588,7 +582,7 @@ async function lookup(query,rect,context,tapped=false){
   box.hidden=true;
   if(!key||word.length>120)return;
 
-  let win=context&&context.startContainer?wsd.contextFromRange(context,word):wsd.contextFromText(context,word);
+  let win=context&&context.startContainer?contextFromRange(context,word):contextFromText(context,word);
   let hit;
   // Only expand across whitespace, and only when the pair has a verb entry.
   if(win&&!key.includes(' ')){
@@ -610,17 +604,14 @@ async function lookup(query,rect,context,tapped=false){
       if(hit.senses.length){
         const range=tapped&&win.block&&rangeFromOffsets(win.block,start,end);
         if(range){highlightRange(range);rect=range.getBoundingClientRect()}
-        win=wsd.contextFromSpan(text,start,end,phrase)||win;
+        win=contextFromSpan(text,start,end)||win;
       }
     }
   }
   if(!hit||!hit.senses.length)hit=await findSenses(key,win,token);
   if(token===lookupToken&&!hit.senses.length)hit=await retrySpelling(word,win,token)||hit;
   if(token!==lookupToken||(!hit.senses.length&&key.includes(' ')))return;
-  if(hit.corrected&&win)win.fullMarked=win.fullMarked.replace(/\*[^*]+\*/,()=>'*'+hit.corrected+'*');
-  const ordered=orderSenses(hit.senses,win,hit.head);
-  let definition=ordered[0]||'No definition found.';
-  if(token!==lookupToken)return;
+  const definition=orderSenses(hit.senses,win,hit.head)[0]||'No definition found.';
   box.textContent='';
   para(definition,box);
   box.hidden=false;
@@ -628,24 +619,6 @@ async function lookup(query,rect,context,tapped=false){
   const below=rect.bottom+14;
   box.style.left=x+'px';
   box.style.top=Math.max(8,below+box.offsetHeight<innerHeight-12?below:rect.top-box.offsetHeight-14)+'px';
-  if(win&&ordered.length>1&&wsd.eligible()){
-    const modelContext=win.fullMarked||win.marked;
-    const cacheKey=win.surrounding+'\u0000'+modelContext+'\u0000'+ordered.join('\u0001');
-    const cached=lookupCache.get(cacheKey);
-    if(cached){
-      box.querySelector('p').textContent=cached;
-    }else{
-      // The offline result is shown immediately; an installed model refines it in the background.
-      wsd.disambiguate(ordered,modelContext).then(ranked=>{
-        if(token!==lookupToken||!Array.isArray(ranked))return;
-        const chosen=orderSenses(ranked,win,hit.head)[0];
-        if(!chosen)return;
-        lookupCache.set(cacheKey,chosen);
-        if(lookupCache.size>60)lookupCache.delete(lookupCache.keys().next().value);
-        if(!$('meaning').hidden){box.querySelector('p').textContent=chosen}
-      }).catch(()=>{});
-    }
-  }
 }
 document.addEventListener('selectionchange',()=>{
   clearTimeout(selectionTimer);selectionTimer=setTimeout(()=>{
@@ -733,91 +706,10 @@ document.addEventListener('keydown',e=>{
   if(e.key==='Tab'||e.ctrlKey||e.metaKey||!$('overlay').hidden||['INPUT','SELECT','TEXTAREA'].includes(e.target.tagName))return;
   if(e.key==='ArrowRight'){e.preventDefault();showChapter(chapter+1)}if(e.key==='ArrowLeft'){e.preventDefault();showChapter(chapter-1)}
 });
-function download(name,text,type){const url=URL.createObjectURL(new Blob([text],{type})),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),10000)}
-function wsdChanged(){const box=$('controls')&&$('controls').querySelector('.wsd-section');if(box&&!$('overlay').hidden){const at=box.closest('#controls').scrollTop;wsdSection(box);box.closest('#controls').scrollTop=at}}
-function wsdSection(box){
-  box.textContent='';
-  const addPara=text=>{const p=document.createElement('p');p.textContent=text;box.appendChild(p);return p};
-  const addRow=(label,buttons)=>{const r=document.createElement('div');r.className='row';const span=document.createElement('span');span.textContent=label;r.appendChild(span);for(const b of buttons)r.appendChild(b);box.appendChild(r);return r};
-  const disabled=(label)=>button(label,()=>{});
-  const st=wsd.state();
-  if(st.android){
-    const b=disabled('Not in the app');b.disabled=true;addRow('Context-aware definitions',[b]);
-    addPara('The context model is not included in the Android app. The app uses clues from the sentence to choose one definition offline.');
-    return;
-  }
-  if(!st.supported){
-    const b=disabled('Unavailable');b.disabled=true;addRow('Context-aware definitions',[b]);
-    addPara('This browser cannot run the context model. Definitions are chosen by matching words in the sentence.');
-    return;
-  }
-  if(st.phase==='downloading'){
-    const pct=Math.min(100,Math.round(st.progress.done/Math.max(1,st.progress.total)*100));
-    addRow('Context-aware definitions',[button('Cancel',()=>{wsd.cancelDownload();toast('Download cancelled')})]);
-    addPara('Downloading the context model… '+pct+'% ('+Math.floor(st.progress.done/1048576)+' of '+st.totalMB+' MB). Keep this page open until it finishes; you can keep reading while it downloads.');
-    return;
-  }
-  if(st.phase==='saving'){
-    addRow('Context-aware definitions',[]);
-    addPara('Saving the context model on this device…');
-    return;
-  }
-  if(st.hasModel){
-    const buttons=[button(st.enabled?'Enabled':'Disabled',()=>wsd.setEnabled(!st.enabled))];
-    if(st.phase==='ready'&&st.enabled&&st.error&&st.canRetry)buttons.push(button('Try again',()=>wsd.ensureSession().then(()=>{},()=>{})));
-    buttons.push(button('Remove',()=>{
-      modal('Remove context model?');para('Remove the context model from this device? Definitions will go back to matching words in the sentence, and the model can be downloaded again later.');
-      $('controls').appendChild(button('Remove',async()=>{await wsd.remove();dictionaryPanel()},'primary'));
-      $('controls').appendChild(button('Cancel',dictionaryPanel,'wide'));
-    }));
-    addRow('Context-aware definitions',buttons);
-    if(st.phase==='loading')addPara('Loading the context model into memory…');
-    else if(st.phase==='loaded')addPara('Ready. Definitions use the sentence around the selected word to choose the Wiktionary sense that fits. Runs on this device and works offline'+(st.lowMemory?'. This device reports limited memory, so lookups may be slow.':'.'));
-    else if(!st.enabled)addPara('Turned off for now. The model stays on this device ('+st.totalMB+' MB) and can be turned back on at any time.');
-    else if(st.error)addPara('The context model could not be loaded: '+st.error+' Definitions still use word matching.');
-    else addPara('The model is saved on this device ('+st.totalMB+' MB) and is loaded when needed.'+(st.lowMemory?' This device reports limited memory, so loading may be slow.':''));
-    return;
-  }
-  if(st.issue==='save-data'||st.issue==='low-memory'){
-    const b=disabled('Unavailable');b.disabled=true;addRow('Context-aware definitions',[b]);
-    addPara(st.issue==='save-data'?'Data Saver is on, so the context model cannot be downloaded. Turn off Data Saver and reopen this panel.':'This device reports too little memory to run the context model. Definitions are chosen by matching words in the sentence.');
-    return;
-  }
-  addRow('Context-aware definitions',[button('Download · '+st.totalMB+' MB',()=>{wsd.startDownload().catch(e=>{if(!/Download cancelled/.test(e&&e.message||''))error(e)})},'primary')]);
-  addPara('Optional. A small language model reads the sentence around the selected word and picks the Wiktionary sense that fits it. One-time download of about '+st.totalMB+' MB ('+st.modelMB+' MB model and '+st.runtimeMB+' MB runtime); it is stored on this device and works offline afterwards. Lookups take a few seconds while it chooses.');
-  if(st.lowMemory)addPara('This device reports limited memory, so the model may be slow or fail to load.');
-  if(st.error)addPara('Download failed: '+st.error);
-}
-function dictionaryPanel(){
-  modal('A dictionary at your fingertips');para('Highlight a word or phrase as you read, or tap a word on a phone. One definition appears beside the text.');
-  row('Wiktionary (English)',[button(assets.count.toLocaleString()+' words',()=>toast('Bundled and available offline'))]);
-  para('Bundled from the English Wiktionary snapshot of 1 November 2026, licensed CC BY-SA 4.0. The reader shows one definition chosen using the surrounding sentence; common inflected forms such as “went” or “mice” point to their base word. Wiktionary is written by volunteers, so entries vary in depth and some senses, slang or technical terms may be missing. Import another dictionary for broader coverage.');
-  const wsdBox=document.createElement('div');wsdBox.className='wsd-section';$('controls').appendChild(wsdBox);wsdSection(wsdBox);
-  for(const dict of custom)row(dict.name,[button(dict.enabled===false?'Enable':'Enabled',async()=>{dict.enabled=dict.enabled===false;await store('dictionaries','put',dict);dictionaryPanel()}),button('Remove',()=>{
-    modal('Remove dictionary?');para('Remove “'+dict.name+'” from this device?');$('controls').appendChild(button('Remove',async()=>{await store('dictionaries','delete',dict.id);custom=custom.filter(d=>d!==dict);dictionaryPanel()},'primary'));$('controls').appendChild(button('Cancel',dictionaryPanel,'wide'));
-  })]);
-  $('controls').appendChild(button('Import a dictionary',()=>$('dict').click(),'primary'));
-  para('Download a StarDict dictionary elsewhere, then import its ZIP or select matching .ifo, .idx and .dict / .dict.dz files together. JSON word-to-definition maps and tab-separated text (.tsv) also work. Imported dictionaries take priority. GoldenDict formats such as MDX and BGL are not supported. Limit: 150 MB input, 200 MB unpacked.');
-  $('controls').appendChild(button('Dictionary source & licenses',()=>{
-    modal('Sources & licenses');const pre=document.createElement('pre');pre.textContent=assets.licenses;$('controls').appendChild(pre);
-    $('controls').appendChild(button('Export bundled dictionary JSON',async()=>download('wiktionary.json',JSON.stringify(await loadDictionary()),'application/json'),'primary'));
-  },'wide'));
-  if(location.protocol==='https:'||location.hostname==='localhost')para('On iPhone or iPad, add this page to your Home Screen. Wait for the “Ready for offline use” message before disconnecting.');
-}
-$('dict').onchange=async e=>{
-  const selected=Array.from(e.target.files);e.target.value='';if(!selected.length)return;
-  try{
-    if(selected.reduce((sum,f)=>sum+f.size,0)>150*1024*1024)throw Error('Please import dictionaries under 150 MB.');
-    toast('Importing dictionary…');await new Promise(r=>setTimeout(r,40));
-    const files={};for(const file of selected)files[file.name]=await readFile(file);
-    const dict=dictionary(files);dict.id='dictionary-'+Date.now();dict.enabled=true;
-    await store('dictionaries','put',dict);custom.unshift(dict);dictionaryPanel();toast(dict.count.toLocaleString()+' words ready offline.');
-  }catch(e){error(e)}
-};
 async function start(){
   let initial;
   try{
-    custom=(await store('dictionaries','getAll')).reverse();const key=load('last-book','sample-alice');
+    const key=load('last-book','sample-alice');
     if(FS_FOLDER){try{pcFolder=(await store('folders','get','pc-books'))||null}catch(e){}}
     if(!window.AndroidLibrary&&key!=='sample-alice'){
       if(key.indexOf('pc:')===0&&pcFolder){
@@ -830,11 +722,10 @@ async function start(){
   }catch{}
   openBook(initial?initial.book:sample(),initial?initial.id:'sample-alice',!window.AndroidLibrary);
   if(window.AndroidLibrary)libraryPanel();
-  wsd.init().catch(()=>{});
   if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'))navigator.serviceWorker.register('./sw.js').then(()=>navigator.serviceWorker.ready).then(()=>toast('Ready for offline use')).catch(()=>toast('Offline web installation failed. Use the standalone HTML or Android app.'));
 }
 window.__saveReadingPosition=saveReadingPosition;
 window.addEventListener('pagehide',saveReadingPosition);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)saveReadingPosition()});
-window.epubReader={lookup,importBook,loadDictionary,wsd,get book(){return book},get custom(){return custom},get loadedShards(){return Array.from(shardCache.keys())}};
+window.epubReader={lookup,importBook,get book(){return book},get loadedShards(){return Array.from(shardCache.keys())}};
 start().catch(error);

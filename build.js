@@ -29,12 +29,8 @@ async function main(){
     }
   }
   for(const dep of ['lucide-static','fflate','@fontsource-variable/dm-sans','@fontsource-variable/lora','@fontsource-variable/source-serif-4'])licenses+=`\n${dep}\n${txt('node_modules/'+dep+'/LICENSE')}`;
-  licenses+='\n\nOptional context-aware definitions\n'
-    +'The optional word-sense model is Ettin-150m-WSD-wiktionary by andrepaim (https://huggingface.co/andrepaim/Ettin-150m-WSD-wiktionary), a fine-tune of sign/Ettin-150m-WSD, licensed under the Apache License 2.0. It is not bundled with the reader: it is downloaded from Hugging Face, with the reader\'s permission, and stored on the device to rank Wiktionary senses offline.\n\n'
-    +'ONNX Runtime Web, Copyright (c) Microsoft Corporation. Licensed under the MIT License (https://github.com/microsoft/onnxruntime).\n\n'
-    +'Hugging Face Tokenizers, Copyright (c) Hugging Face. Licensed under the Apache License 2.0 (https://github.com/huggingface/tokenizers).\n';
   // Shard the bundled dictionary by first letter so the reader only decodes the
-  // shards it needs for a lookup instead of parsing the whole ~110 MB JSON at once.
+  // shards it needs for a lookup instead of parsing the whole ~160 MB JSON at once.
   const parsed=JSON.parse(fs.readFileSync('data/wiktionary.json','utf8'));
   const shards={};
   for(const word of Object.keys(parsed)){const c=word.charAt(0),k=/[a-z]/.test(c)?c:'_';(shards[k]||(shards[k]=Object.create(null)))[word]=parsed[word]}
@@ -51,16 +47,7 @@ async function main(){
   const shardTags=`<script type="text/plain" id="spelling">${b64(gzipSync(JSON.stringify(common),{level:9}))}</script>`+
     shardIds.map(k=>`<script type="text/plain" id="words-${k}">${b64(gzipSync(JSON.stringify(shards[k]),{level:9}))}</script>`).join('');
   const pack=await require('esbuild').build({entryPoints:['src/app.js'],bundle:true,write:false,target:['chrome55','safari11'],minify:true,charset:'utf8'});
-  const bundle={outputFiles:pack.outputFiles};
-  // Optional context model: runtime scripts are compiled separately (for modern browsers, outside the
-  // reader's chrome55/safari11 bundle) and embedded as inert text blobs, loaded only when the model is used.
-  const runtime=async(entry,globalName)=>(await require('esbuild').build({entryPoints:[entry],bundle:true,write:false,format:'iife',globalName,target:'es2017',minify:true,charset:'utf8',logLevel:'silent'})).outputFiles[0].text;
-  const ortRuntime=await runtime('node_modules/onnxruntime-web/dist/ort.wasm.bundle.min.mjs','ort');
-  const tokRuntime=await runtime('node_modules/@huggingface/tokenizers/dist/tokenizers.min.mjs','HFTok');
-  const tokGz=gzipSync(fs.readFileSync('models/tokenizer-hf.json'),{level:9});
-  const wsdTags=`<script type="text/plain" id="wsd-ort">${b64(ortRuntime)}</script><script type="text/plain" id="wsd-tokenizer-js">${b64(tokRuntime)}</script><script type="text/plain" id="wsd-tokenizer">${b64(tokGz)}</script>`;
-  const wsdMeta={metadata:JSON.parse(txt('models/model_metadata-hf.json')),tokenizerConfig:JSON.parse(txt('models/tokenizer_config-hf.json')),calibration:JSON.parse(txt('models/calibration.json'))};
-  let html=txt('src/index.html').replace('/*CSS*/',()=>fonts+txt('src/style.css')).replace('/*APP*/',()=>`var assets=${JSON.stringify({icons,alice,rabbit,licenses,count,wsd:wsdMeta}).replace(/</g,'\\u003c')};\n`+bundle.outputFiles[0].text).replace('DICTIONARY_DATA',()=>shardTags).replace('WSD_DATA',()=>wsdTags);
+  const html=txt('src/index.html').replace('/*CSS*/',()=>fonts+txt('src/style.css')).replace('/*APP*/',()=>`var assets=${JSON.stringify({icons,alice,rabbit,licenses,count}).replace(/</g,'\\u003c')};\n`+pack.outputFiles[0].text).replace('DICTIONARY_DATA',()=>shardTags);
   save('release/epub-reader.html',html);
   save(`${output}/index.html`,html.replace('<!--web-->','<link rel="manifest" href="manifest.webmanifest"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="default"><link rel="apple-touch-icon" href="192.png">'));
   save(`${output}/manifest.webmanifest`,JSON.stringify({name:'epub-reader',short_name:'epub-reader',display:'standalone',start_url:'./index.html',theme_color:'#000000',background_color:'#000000',icons:[192,512].map(n=>({src:n+'.png',sizes:n+'x'+n,type:'image/png'}))}));
