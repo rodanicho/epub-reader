@@ -74,6 +74,7 @@ async function main() {
     assert.equal(st.initialized, true);
     assert.equal(requests.length, 0);
     await clickEmpty();
+    await page.locator('#appearance').click();
     await page.locator('#dictionary').click();
     await page.waitForFunction(() => document.querySelector('#controls .wsd-section'));
     assert.match(await page.locator('#controls .wsd-section').textContent(), /Context-aware definitions/);
@@ -89,6 +90,7 @@ async function main() {
     assert.deepEqual(await page.locator('#meaning > *').evaluateAll(nodes => nodes.map(node => node.tagName)), ['P']);
     assert.equal(requests.length, 0);
     await page.keyboard.press('Escape');
+    await page.locator('#appearance').click();
     await page.locator('#dictionary').click();
     await page.locator('#controls .wsd-section').getByRole('button', { name: /Download.*208 MB/ }).click();
     await page.waitForFunction(() => {
@@ -126,6 +128,7 @@ async function main() {
     await page.keyboard.press('Escape');
 
     // The dictionary panel reflects the downloaded model.
+    await page.locator('#appearance').click();
     await page.locator('#dictionary').click();
     await page.waitForFunction(() => /Ready/.test(document.querySelector('#controls .wsd-section').textContent));
     assert.match(await page.locator('#controls .wsd-section').textContent(), /Enabled/);
@@ -158,6 +161,7 @@ async function main() {
 
     // Turning the model off from the dictionary panel returns to word-matching order.
     await clickEmpty();
+    await page.locator('#appearance').click();
     await page.locator('#dictionary').click();
     await page.waitForFunction(() => /Enabled/.test(document.querySelector('#controls .wsd-section').textContent));
     await page.locator('#controls .wsd-section').getByRole('button', { name: 'Enabled', exact: true }).click();
@@ -170,6 +174,7 @@ async function main() {
     await page.keyboard.press('Escape');
 
     // Removing the model frees its storage and restores the download offer.
+    await page.locator('#appearance').click();
     await page.locator('#dictionary').click();
     await page.waitForFunction(() => /Disabled/.test(document.querySelector('#controls .wsd-section').textContent));
     await page.locator('#controls .wsd-section').getByRole('button', { name: 'Remove', exact: true }).click();

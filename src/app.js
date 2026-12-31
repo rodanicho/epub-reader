@@ -93,6 +93,9 @@ $('appearance').onclick=()=>{
   row('Text size',[button('−',()=>{settings.size=Math.max(14,settings.size-1);value.textContent=settings.size;apply()}),value,button('+',()=>{settings.size=Math.min(32,settings.size+1);value.textContent=settings.size;apply()})]);
   row('Typeface',['Text','Heading','UI'].map((f,i)=>button(['Serif','Book','Sans'][i],()=>{settings.font=f;apply()})));
   row('Line spacing',[button('Compact',()=>{settings.spacing=1.5;apply()}),button('Airy',()=>{settings.spacing=1.85;apply()})]);
+  const dictionarySettings=button('Dictionary settings',dictionaryPanel,'wide');
+  dictionarySettings.id='dictionary';
+  $('controls').appendChild(dictionarySettings);
 };
 function sample(){
   return {title:'Alice’s Adventures in Wonderland',author:'Lewis Carroll',chapters:assets.alice,
@@ -801,7 +804,6 @@ function dictionaryPanel(){
   },'wide'));
   if(location.protocol==='https:'||location.hostname==='localhost')para('On iPhone or iPad, add this page to your Home Screen. Wait for the “Ready for offline use” message before disconnecting.');
 }
-$('dictionary').onclick=dictionaryPanel;
 $('dict').onchange=async e=>{
   const selected=Array.from(e.target.files);e.target.value='';if(!selected.length)return;
   try{

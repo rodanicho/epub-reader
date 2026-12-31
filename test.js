@@ -165,6 +165,8 @@ async function main(){
     await lookupCase('those','Plural of that',/Past tense/);
     await lookupCase('qzxvbn','No definition found',/Past tense/);
     await page.keyboard.press('Escape');
+    assert.equal(await page.locator('header #dictionary').count(),0);
+    await page.locator('#appearance').click();
     await page.locator('#dictionary').click();
     await page.waitForFunction(()=>document.getElementById('controls').textContent.includes('Wiktionary (English)'));
     const dictPanel=await page.locator('#controls').textContent();
@@ -324,7 +326,7 @@ async function main(){
     await a.getByRole('heading',{name:'Library',exact:true}).waitFor();
     await a.locator('#close').click();
     await a.mouse.click(365,400);
-    await a.locator('#panel').click();await a.locator('#dictionary').click();
+    await a.locator('#panel').click();await a.locator('#appearance').click();await a.locator('#dictionary').click();
     await a.waitForFunction(()=>document.querySelector('#controls .wsd-section'));
     assert.match(await a.locator('#controls .wsd-section').textContent(),/not included in the Android app/i);
     assert.equal(await a.locator('#controls .wsd-section button').isDisabled(),true,'the Android app cannot download the context model');

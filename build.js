@@ -7,7 +7,7 @@ const output = 'release/web';
 fs.mkdirSync(output,{recursive:true});
 async function main(){
   const icons = {};
-  for(const id of 'book-open panel-left search bookmark book-marked book-a chevron-left chevron-right folder-open x trash-2 library'.split(' ')){
+  for(const id of 'book-open panel-left search bookmark book-marked chevron-left chevron-right folder-open x trash-2 library'.split(' ')){
     icons[id] = txt(`node_modules/lucide-static/icons/${id}.svg`).replace(/^[^<]*<!--.*-->/,'').replace('stroke-width="2"','stroke-width="1.8"');
   }
   const logo = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512"><rect width="512" height="512" rx="98" fill="#555"/><g transform="translate(76 76) scale(15)">${icons['book-open'].replace(/<svg[^>]+>/,'<g fill="none" stroke="#fff" stroke-linejoin="round" stroke-width="1.7">').replace('</svg>','</g>')}</g></svg>`);
