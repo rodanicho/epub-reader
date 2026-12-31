@@ -29,9 +29,35 @@ function makeFixture() {
   return zipSync(zip);
 }
 
+async function waitForFullScreen(page) {
+  // The bars and sidebar animate closed over ~0.32s; wait for the reading
+  // column to reach its final full-screen size before measuring scroll state.
+  await page.waitForFunction(() => {
+    if (!document.body.classList.contains('chrome-hidden')) return false;
+    const header = document.querySelector('body > header');
+    const aside = document.querySelector('aside');
+    return header.getBoundingClientRect().height < 1 && aside.getBoundingClientRect().width < 1;
+  });
+}
+
+async function clickGutter(page) {
+  // Click an empty margin beside the reading column. Compute it from the
+  // layout because small CI screens clamp the window below its default size.
+  const point = await page.evaluate(() => {
+    const rect = document.getElementById('page').getBoundingClientRect();
+    const x = rect.left >= 70 ? rect.left - 36 : rect.right + 36;
+    return { x: Math.max(8, Math.min(innerWidth - 8, x)), y: Math.round(innerHeight / 2) };
+  });
+  await page.mouse.click(point.x, point.y);
+}
+
 function launchOptions() {
   const env = { ...process.env, EPUB_READER_USER_DATA: profile };
   for (const key of Object.keys(env)) if (/^electron_run_as_node$/i.test(key)) delete env[key];
+  // Point EPUB_READER_EXECUTABLE at an installed/unpacked app to test the
+  // packaged build instead of the source checkout.
+  const executablePath = process.env.EPUB_READER_EXECUTABLE;
+  if (executablePath) return { executablePath, args: [], cwd: root, env, timeout: 60000 };
   return { args: ['.'], cwd: root, env, timeout: 60000 };
 }
 
@@ -78,7 +104,7 @@ async function main() {
     assert.ok(info.bounds.width >= 1000 && info.bounds.height >= 700, 'the default window is a comfortable reading size');
 
     // Full-screen reading controls behave like the desktop browser build.
-    await page.mouse.click(1150, 410);
+    await clickGutter(page);
     await page.waitForFunction(() => !document.body.classList.contains('chrome-hidden'));
     assert.equal(await page.locator('#open').isVisible(), true);
     const background = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
@@ -106,6 +132,7 @@ async function main() {
     // Import a real EPUB through the same hidden input the file picker uses.
     await page.locator('#epub').setInputFiles(fixture);
     await page.waitForFunction(() => document.getElementById('title').textContent === 'Desktop test book');
+    await page.waitForFunction(() => /Added to your library/.test(document.getElementById('toast').textContent));
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => document.getElementById('overlay').hidden);
     assert.equal(await page.evaluate(() => window.EPUB_SCRIPT_RAN), undefined, 'EPUB scripts never run in the desktop app');
@@ -127,6 +154,7 @@ async function main() {
     // Read into the second chapter, scroll, and let the reader save the position.
     await page.keyboard.press('ArrowRight');
     await page.waitForFunction(() => document.getElementById('chapter').textContent === '2 / 2');
+    await waitForFullScreen(page);
     const before = await page.evaluate(() => {
       const scroll = document.getElementById('scroll');
       scroll.scrollTop = Math.round((scroll.scrollHeight - scroll.clientHeight) * 0.55);
@@ -150,37 +178,58 @@ async function main() {
     const errors2 = [];
     page2.on('pageerror', (error) => errors2.push(error.message));
     await page2.waitForFunction(() => window.epubReader && document.querySelector('#page p'));
-    await page2.waitForFunction((expected) => {
-      const scroll = document.getElementById('scroll');
-      return document.getElementById('title').textContent === 'Desktop test book' &&
-        document.getElementById('chapter').textContent === '2 / 2' &&
-        Math.abs(scroll.scrollTop - expected) <= 4;
-    }, before.savedTop, { timeout: 15000 });
+    try {
+      await page2.waitForFunction((expected) => {
+        const scroll = document.getElementById('scroll');
+        return document.getElementById('title').textContent === 'Desktop test book' &&
+          document.getElementById('chapter').textContent === '2 / 2' &&
+          Math.abs(scroll.scrollTop - expected) <= 4;
+      }, before.savedTop, { timeout: 15000 });
+    } catch (error) {
+      const state = await page2.evaluate(() => {
+        const scroll = document.getElementById('scroll');
+        return {
+          title: document.getElementById('title').textContent,
+          chapter: document.getElementById('chapter').textContent,
+          top: scroll.scrollTop,
+          max: scroll.scrollHeight - scroll.clientHeight,
+          width: scroll.clientWidth,
+          height: scroll.clientHeight,
+          positions: localStorage.getItem('positions'),
+          lastBook: localStorage.getItem('last-book')
+        };
+      });
+      console.error('Restore state:', JSON.stringify(state), 'expected:', JSON.stringify(before));
+      throw error;
+    }
     assert.match(await page2.locator('#page h1').textContent(), /The end/, 'the saved chapter is restored on launch');
 
-    // Navigation and popups stay inside the local app; network access is denied.
-    assert.equal(page2.url(), 'app://epub-reader/index.html');
-    const popup = await page2.evaluate(() => {
-      try { return window.open('https://example.com/') === null ? 'blocked' : 'opened'; } catch { return 'blocked'; }
-    });
-    assert.equal(popup, 'blocked');
-    await page2.evaluate(() => { location.href = 'https://example.com/'; });
-    await page2.waitForTimeout(300);
-    assert.equal(page2.url(), 'app://epub-reader/index.html', 'external navigation is blocked');
-    const network = await page2.evaluate(async () => {
-      try { await fetch('https://example.com/', { mode: 'no-cors' }); return 'loaded'; } catch { return 'blocked'; }
-    });
-    assert.equal(network, 'blocked', 'network requests are blocked');
-
     // The saved book is still listed in the library after relaunch.
-    await page2.mouse.click(1150, 410);
+    assert.equal(page2.url(), 'app://epub-reader/index.html');
+    await clickGutter(page2);
     await page2.waitForFunction(() => !document.body.classList.contains('chrome-hidden'));
     await page2.locator('#open').click();
     await page2.getByRole('heading', { name: 'Books', exact: true }).waitFor();
+    await page2.locator('#controls').getByRole('button', { name: 'Read', exact: true }).first().waitFor();
     const libraryText = await page2.locator('#dialog').textContent();
     assert.match(libraryText, /Desktop test book/);
     assert.ok(await page2.locator('#controls').getByRole('button', { name: 'Read', exact: true }).count() >= 1);
     await page2.keyboard.press('Escape');
+
+    // Popups, external navigation, and network requests stay blocked. The
+    // navigation attempt is last because a prevented navigation can leave
+    // Playwright's navigation tracker waiting on the attempted URL.
+    const popup = await page2.evaluate(() => {
+      try { return window.open('https://example.com/') === null ? 'blocked' : 'opened'; } catch { return 'blocked'; }
+    });
+    assert.equal(popup, 'blocked');
+    const network = await page2.evaluate(async () => {
+      try { await fetch('https://example.com/', { mode: 'no-cors' }); return 'loaded'; } catch { return 'blocked'; }
+    });
+    assert.equal(network, 'blocked', 'network requests are blocked');
+    await page2.evaluate(() => { location.href = 'https://example.com/'; });
+    await page2.waitForTimeout(300);
+    assert.equal(page2.url(), 'app://epub-reader/index.html', 'external navigation is blocked');
     assert.deepEqual(errors, [], 'no page errors during the first run');
     assert.deepEqual(errors2, [], 'no page errors after relaunch');
     console.log('PASS: desktop restart restores book, chapter, and scroll; library, offline lookup, and navigation guards verified.');

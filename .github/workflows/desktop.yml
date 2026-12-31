@@ -47,9 +47,27 @@ jobs:
         run: ${{ matrix.command }}
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-      - name: Smoke test desktop app
+      - name: Inspect Linux packages
+        if: runner.os == 'Linux'
+        run: |
+          ls -lh release/desktop/*.AppImage release/desktop/*.deb release/desktop/*.tar.gz
+          file release/desktop/linux-unpacked/epub-reader release/desktop/*.AppImage release/desktop/*.deb
+          test -f release/desktop/linux-unpacked/resources/epub-reader.html
+          test -f release/desktop/linux-unpacked/resources/icons/256x256.png
+          dpkg-deb --info release/desktop/epub-reader-linux-amd64.deb
+          dpkg-deb --contents release/desktop/epub-reader-linux-amd64.deb | awk 'NR <= 16'
+          tar -tzf release/desktop/epub-reader-linux-x64.tar.gz | awk 'NR <= 8'
+      - name: Smoke test packaged desktop app
         if: runner.os == 'Windows'
-        run: node desktop/test.js
+        shell: pwsh
+        run: |
+          $env:EPUB_READER_EXECUTABLE = (Resolve-Path 'release\desktop\win-unpacked\epub-reader.exe').Path
+          node desktop/test.js
+      - name: Smoke test packaged desktop app
+        if: runner.os == 'Linux'
+        run: |
+          xvfb-run --auto-servernum --server-args='-screen 0 1280x1024x24' \
+            env EPUB_READER_EXECUTABLE="$PWD/release/desktop/linux-unpacked/epub-reader" node desktop/test.js
       - uses: actions/upload-artifact@v4
         with:
           name: desktop-${{ matrix.artifact }}
