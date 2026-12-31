@@ -30,9 +30,12 @@ async function main(){
     assert.deepEqual(await deskChrome(),{hidden:false,header:true,footer:true,aside:true},'clicking empty space on the page reveals the bars and sidebar');
     assert.notEqual(await page.evaluate(()=>getComputedStyle(document.querySelector('body > header')).transitionDuration),'0s','bars glide in smoothly instead of snapping');
     const headerDarkSwitch=page.locator('#darkMode');
+    const paper=()=>page.evaluate(()=>getComputedStyle(document.body).backgroundColor);
+    assert.equal(await paper(),'rgb(0, 0, 0)');
     assert.equal(await headerDarkSwitch.getAttribute('aria-checked'),'true');
     await headerDarkSwitch.click();
     assert.equal(await headerDarkSwitch.getAttribute('aria-checked'),'false');
+    assert.equal(await paper(),'rgb(255, 255, 255)');
     assert.equal(await page.evaluate(()=>document.body.classList.contains('dark')),false);
     await headerDarkSwitch.click();
     assert.equal(await headerDarkSwitch.getAttribute('aria-checked'),'true');
@@ -174,6 +177,10 @@ async function main(){
     assert.match(licenseText,/Attribution-ShareAlike 4\.0/);
     assert.doesNotMatch(licenseText,/Matt Reagan|WebstersEnglishDictionary|Webster’s Unabridged/);
     await page.locator('#close').click();
+    assert.equal(await page.locator('#epub').getAttribute('accept'),'.epub,application/epub+zip');
+    await page.locator('#epub').setInputFiles({name:'not-a-book.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.4')});
+    await page.waitForFunction(()=>document.getElementById('toast').textContent==='Please choose an EPUB file.');
+    assert.match(await page.locator('#title').textContent(),/Alice/);
     await page.locator('#epub').setInputFiles(epub);await page.waitForFunction(()=>document.getElementById('title').textContent==='Offline test book');
     await page.waitForFunction(()=>document.getElementById('toast').textContent.includes('Ready offline'));
     assert.equal(await page.locator('#chapters button').count(),2);
@@ -303,12 +310,19 @@ async function main(){
       };
     });
     const epubBytes=fs.readFileSync(epub);
-    await android.route('https://phone-books.local/**',route=>route.fulfill({status:200,headers:{'Access-Control-Allow-Origin':'*','Content-Type':'application/epub+zip'},body:epubBytes}));
+    const phoneEpub=zipSync({...zip,
+      'OPS/book.opf':strToU8(new TextDecoder().decode(zip['OPS/book.opf']).replace('</manifest>','<item id="cover" href="cover.jpg" media-type="image/jpeg" properties="cover-image"/></manifest>')),
+      'OPS/cover.jpg':fs.readFileSync(path.join(__dirname,'data','rabbit.jpg')),
+      'OPS/two.xhtml':strToU8('<html xmlns="http://www.w3.org/1999/xhtml"><body><h1>The end</h1>'+ '<p>Everything stays offline.</p>'.repeat(80)+'</body></html>')
+    });
+    await android.route('https://phone-books.local/**',route=>route.fulfill({status:200,headers:{'Access-Control-Allow-Origin':'*','Content-Type':'application/epub+zip'},body:Buffer.from(phoneEpub)}));
     const a=await android.newPage(),aErrors=[];a.on('pageerror',e=>aErrors.push(e.message));
     await a.goto('file:///'+path.join(base,'epub-reader.html').replace(/\\/g,'/'));
     await a.waitForFunction(()=>window.epubReader&&document.querySelector('#page p'));
     assert.equal(await a.evaluate(()=>document.body.classList.contains('chrome-hidden')),true);
     assert.equal(await a.evaluate(()=>{const s=window.epubReader.wsd.state();return s.android&&!s.supported&&s.issue==='android'}),true);
+    await a.getByRole('heading',{name:'Library',exact:true}).waitFor();
+    await a.locator('#close').click();
     await a.mouse.click(365,400);
     await a.locator('#panel').click();await a.locator('#dictionary').click();
     await a.waitForFunction(()=>document.querySelector('#controls .wsd-section'));
@@ -320,17 +334,27 @@ async function main(){
     await a.locator('#shade').click({position:{x:370,y:400}});
     await a.locator('#panel').click();await a.locator('#library').click();
     await a.getByRole('button',{name:'Allow access',exact:true}).click();
-    await a.waitForFunction(()=>document.querySelector('#controls .phone-books > button b'));
+    await a.waitForFunction(()=>document.querySelector('.phone-cover img')?.naturalWidth>0);
     assert.match(await a.locator('#controls .section-head').textContent(),/On this phone/);
-    assert.match(await a.locator('#controls .phone-books > button').first().textContent(),/testDownload · 2 KB/);
-    await a.locator('#controls .phone-books > button').first().click();
+    assert.match(await a.locator('.phone-book').first().textContent(),/Offline test bookTest AuthorStart reading/);
+    await a.locator('.phone-book').first().click();
     await a.waitForFunction(()=>document.getElementById('title').textContent==='Offline test book');
     assert.match(await a.locator('#page').textContent(),/Curiosity brings remarkable discoveries/);
     assert.equal(await a.evaluate(()=>document.getElementById('overlay').hidden),true);
     assert.equal(await a.evaluate(()=>document.body.classList.contains('chrome-hidden')),true);
-    await a.reload();await a.waitForFunction(()=>window.epubReader&&document.querySelector('#page p'));
+    await a.keyboard.press('ArrowRight');
+    await a.waitForFunction(()=>document.getElementById('chapter').textContent==='2 / 2');
+    const readPosition=await a.locator('#scroll').evaluate(scroll=>{
+      scroll.scrollTop=1203;
+      window.__saveReadingPosition();
+      return scroll.scrollTop;
+    });
+    assert.ok(readPosition>1000);
+    await a.reload();
+    await a.getByRole('button',{name:'Continue reading',exact:true}).click();
     await a.waitForFunction(()=>document.getElementById('title').textContent==='Offline test book');
-    assert.match(await a.locator('#page').textContent(),/Curiosity brings/);
+    assert.equal(await a.locator('#chapter').textContent(),'2 / 2');
+    await a.waitForFunction(expected=>Math.abs(document.getElementById('scroll').scrollTop-expected)<=5,readPosition);
     assert.deepEqual(aErrors,[]);
     await android.close();
     // PC "On this PC" books folder (File System Access API mocked; the real picker is a native dialog).

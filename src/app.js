@@ -1,5 +1,5 @@
 import {gunzipSync,strFromU8} from 'fflate';
-import {epub,readFile,dictionary,normalize,candidates} from './files';
+import {epub,epubPreview,readFile,dictionary,normalize,candidates} from './files';
 import {createWsd} from './wsd';
 import {orderSenses} from './senses';
 import {suggest} from './spelling';
@@ -28,7 +28,7 @@ const db=new Promise(resolve=>{
 async function store(table,method,value){
   const conn=await db;if(!conn)throw Error('This browser cannot save files. You can still read them for this session.');
   return new Promise((resolve,reject)=>{
-    const tx=conn.transaction(table,method==='getAll'?'readonly':'readwrite');
+    const tx=conn.transaction(table,(method==='getAll'||method==='get')?'readonly':'readwrite');
     const req=tx.objectStore(table)[method](...(value===undefined?[]:[value]));
     tx.oncomplete=()=>resolve(req.result);tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||Error('Storage unavailable.'));
   });
@@ -41,7 +41,9 @@ function apply(){
   $('darkMode').setAttribute('aria-checked',String(!!settings.dark));
   $('page').style.fontSize=Math.max(14,Math.min(32,settings.size))+'px';$('page').style.fontFamily=settings.font+',Georgia,serif';$('page').style.lineHeight=settings.spacing;
   save('settings',settings);
-  if(window.AndroidLibrary&&window.AndroidLibrary.setPageColor)try{window.AndroidLibrary.setPageColor(settings.dark?'#222221':'#fffdf8')}catch(e){}
+  const color=settings.dark?'#000000':'#ffffff';
+  $('themeColor').content=color;
+  if(window.AndroidLibrary&&window.AndroidLibrary.setPageColor)try{window.AndroidLibrary.setPageColor(color)}catch(e){}
 }
 $('darkMode').onclick=()=>{settings.dark=!settings.dark;apply()};
 apply();
@@ -112,31 +114,41 @@ function updateProgress(){
   const pc=Math.min(1,(chapter+ratio)/book.chapters.length);
   $('progress').value=Math.round(pc*1000);$('percent').textContent=Math.round(pc*100)+'%';
   $('chapter').textContent=(chapter+1)+' / '+book.chapters.length;
-  state[id]={chapter,ratio};
+  state[id]={chapter,ratio,top:s.scrollTop,width:s.clientWidth};
 }
-let positionTimer;
-$('scroll').onscroll=()=>{hideMeaning();updateProgress();clearTimeout(positionTimer);positionTimer=setTimeout(()=>save('positions',state),250)};
-function showChapter(index,ratio=0,anchor=''){
+let positionTimer,chapterView=0;
+function saveReadingPosition(){
+  clearTimeout(positionTimer);updateProgress();save('positions',state);
+}
+$('scroll').onscroll=()=>{hideMeaning();updateProgress();clearTimeout(positionTimer);positionTimer=setTimeout(saveReadingPosition,150)};
+function showChapter(index,ratio=0,anchor='',position=null){
   if(!book||index<0||index>=book.chapters.length)return;
-  hideMeaning();setChrome(true);chapter=index;$('page').textContent='';$('page').appendChild(book.render(index));$('scroll').scrollTop=0;
+  const view=++chapterView,scroll=$('scroll');
+  hideMeaning();setChrome(true);chapter=index;$('page').textContent='';$('page').appendChild(book.render(index));scroll.scrollTop=0;
   if(innerWidth<=900)document.body.classList.remove('expanded');
+  let restoredTop=scroll.scrollTop;
   const restore=()=>{
+    if(view!==chapterView||Math.abs(scroll.scrollTop-restoredTop)>2)return;
     if(anchor){const node=Array.from($('page').querySelectorAll('[data-anchor]')).find(n=>n.dataset.anchor===anchor);if(node)node.scrollIntoView()}
-    else $('scroll').scrollTop=Math.max(0,ratio)*($('scroll').scrollHeight-$('scroll').clientHeight);
-    updateProgress();save('positions',state);
+    else if(position&&Number.isFinite(position.top)&&position.width===scroll.clientWidth)scroll.scrollTop=position.top;
+    else scroll.scrollTop=Math.max(0,ratio)*(scroll.scrollHeight-scroll.clientHeight);
+    restoredTop=scroll.scrollTop;
+    saveReadingPosition();
   };
+  restore();
   requestAnimationFrame(restore);
+  if(ratio>0&&document.fonts)document.fonts.ready.then(restore);
   for(const image of $('page').querySelectorAll('img'))image.addEventListener('load',restore,{once:true});
   $('prev').disabled=!index;$('next').disabled=index===book.chapters.length-1;
   updateBookmark();contents();
 }
-function openBook(next,key){
-  if(book){updateProgress();save('positions',state);book.dispose()}
-  book=next;id=key;save('last-book',key);
+function openBook(next,key,remember=true){
+  if(book){saveReadingPosition();book.dispose()}
+  book=next;id=key;if(remember)save('last-book',key);
   $('title').textContent=book.title;$('author').textContent=book.author;$('running').textContent=book.title;
   $('cover').textContent='';
   if(book.cover){const image=new Image();image.src=book.cover;image.alt='Book cover';$('cover').appendChild(image)}else $('cover').innerHTML=icon('book-open');
-  const pos=state[key]||{};tab='contents';showChapter(Math.min(pos.chapter||0,book.chapters.length-1),pos.ratio||0);
+  const pos=state[key]||{};tab='contents';showChapter(Math.min(pos.chapter||0,book.chapters.length-1),pos.ratio||0,'',pos);
 }
 function contents(){
   $('contents').classList.toggle('active',tab==='contents');$('marks').classList.toggle('active',tab==='marks');$('chapters').textContent='';
@@ -165,6 +177,7 @@ $('page').onclick=e=>{
 };
 $('open').onclick=()=>$('epub').click();
 async function importBook(file){
+  if(!/\.epub$/i.test(file.name)&&file.type!=='application/epub+zip')throw Error('Please choose an EPUB file.');
   if(file.size>100*1024*1024)throw Error('Please choose an EPUB under 100 MB.');
   toast('Opening '+file.name+'…');const bytes=await readFile(file),next=epub(bytes,file.name);
   const key='book-'+Date.now()+'-'+Math.random().toString(36).slice(2,7);
@@ -180,9 +193,10 @@ $('epub').onchange=async e=>{
   }
   if(files.length>1&&added)toast('Added '+added+(added===1?' book':' books')+' to your library.');
 };
-document.body.ondragover=e=>e.preventDefault();document.body.ondrop=e=>{e.preventDefault();const file=e.dataTransfer.files[0];if(file&&/\.epub$/i.test(file.name))importBook(file).catch(error)};
+document.body.ondragover=e=>e.preventDefault();document.body.ondrop=e=>{e.preventDefault();const file=e.dataTransfer.files[0];if(file)importBook(file).catch(error)};
 function formatSize(n){return n>=1048576?(n/1048576).toFixed(1)+' MB':Math.max(1,Math.round(n/1024))+' KB'}
 const MAX_BOOK=100*1024*1024;
+const phoneBookKey=item=>'phone:'+item.path;
 function readPhoneBook(path){return fetch('https://phone-books.local/book?path='+encodeURIComponent(path)).then(r=>{if(!r.ok)throw Error('Could not read this file from the phone.');return r.arrayBuffer()}).then(b=>{if(b.byteLength>MAX_BOOK)throw Error('Please choose an EPUB under 100 MB.');return new Uint8Array(b)})}
 async function openPhoneBook(item){
   try{
@@ -190,7 +204,7 @@ async function openPhoneBook(item){
     toast('Opening '+item.name+'…');
     const bytes=await readPhoneBook(item.path),next=epub(bytes,item.name||item.title||'book.epub');
     save('last-phone',{path:item.path,name:item.name||item.title||'book.epub'});
-    openBook(next,'phone:'+item.path);close();toast('Opened from this phone.');
+    openBook(next,phoneBookKey(item));close();
   }catch(e){error(e)}
 }
 function renderPhoneBooks(list){
@@ -204,6 +218,49 @@ function renderPhoneBooks(list){
   }
   list.appendChild(para('Looking for EPUB files…',list));
   try{api.listBooks()}catch(e){window.__phoneBooksError(String(e&&e.message||e))}
+}
+const phonePreviews=new Map();
+function fillPhonePreviews(list,cards){
+  const waiting=[];
+  let loading=false;
+  async function next(){
+    if(loading||!list.isConnected)return;
+    loading=true;
+    try{
+      while(list.isConnected&&waiting.length){
+        const entry=waiting.shift();
+        const item=entry.item,card=entry.card;
+        if(!card.isConnected||item.size>MAX_BOOK)continue;
+        const key=item.path+'\n'+item.modified+'\n'+item.size;
+        let preview=phonePreviews.get(key);
+        if(!preview){
+          try{preview=await epubPreview(await readPhoneBook(item.path),item.title||item.name)}catch(e){preview={}}
+          if(phonePreviews.size>=60)phonePreviews.delete(phonePreviews.keys().next().value);
+          phonePreviews.set(key,preview);
+        }
+        if(card.isConnected)entry.show(preview);
+      }
+    }finally{loading=false}
+  }
+  if(typeof IntersectionObserver!=='function'){
+    waiting.push(...cards);next();return;
+  }
+  const pending=new Map(cards.map(entry=>[entry.card,entry]));
+  const observer=new IntersectionObserver(entries=>{
+    if(!list.isConnected){observer.disconnect();return}
+    for(const entry of entries){
+      const card=pending.get(entry.target);
+      if(!card||!entry.isIntersecting)continue;
+      observer.unobserve(entry.target);pending.delete(entry.target);waiting.push(card);
+    }
+    if(!pending.size)observer.disconnect();
+    next();
+  },{root:$('controls')});
+  for(const entry of cards)observer.observe(entry.card);
+}
+function positionLabel(key){
+  const pos=state[key];
+  return pos&&(pos.chapter||pos.ratio>0)?'Resume · Section '+(pos.chapter+1):'Start reading';
 }
 // Books panel sources: a folder of EPUBs on this PC (File System Access API) and EPUBs on this phone (Android bridge).
 const FS_FOLDER=typeof window.showDirectoryPicker==='function';
@@ -231,6 +288,7 @@ function listPcBooks(handle,depth=0,prefix='',out=[],deadline=Date.now()+5000){
   return step();
 }
 async function pcFile(rel){
+  if(!/\.epub$/i.test(rel))throw Error('Please choose an EPUB file.');
   const parts=rel.split('/').filter(Boolean),name=parts.pop();let dir=pcFolder.handle;
   for(const part of parts)dir=await dir.getDirectoryHandle(part);
   const fh=await dir.getFileHandle(name),file=await fh.getFile();
@@ -295,12 +353,32 @@ function renderPcBooks(box){
   run();
 }
 function libraryPanel(){
-  modal('Books');para('Your books stay on this device.');
+  saveReadingPosition();
+  modal(window.AndroidLibrary?'Library':'Books');para('Your books stay on this device.');
+  const last=load('last-book','sample-alice');
+  if(window.AndroidLibrary&&last!=='sample-alice'){
+    const resume=button('Continue reading',async()=>{
+      if(id===last){close();return}
+      if(last.startsWith('phone:')){
+        const info=load('last-phone',null);
+        if(!window.AndroidLibrary.granted()){toast('Allow file access to continue this book.');return}
+        if(info&&'phone:'+info.path===last){await openPhoneBook(info);return}
+      }else{
+        try{
+          const item=await store('books','get',last);
+          if(item&&(!item.format||item.format==='epub')){openBook(epub(item.bytes,item.title),item.id);close();return}
+        }catch(e){error(e);return}
+      }
+      toast('Book unavailable. Choose an EPUB from your library.');
+    },'primary');
+    $('controls').appendChild(resume);
+  }
   $('controls').appendChild(button('Alice’s Adventures in Wonderland',()=>{openBook(sample(),'sample-alice');close()},'wide'));
   const imported=document.createElement('div');$('controls').appendChild(imported);
   store('books','getAll').then(entries=>{
     if(!document.body.contains(imported))return;
     for(const item of entries){
+       if(item.format&&item.format!=='epub')continue;
       const r=document.createElement('div');r.className='row';const span=document.createElement('span');span.textContent=item.title;r.appendChild(span);
       r.appendChild(button('Read',()=>{try{openBook(epub(item.bytes,item.title),item.id);close()}catch(e){error(e)}}));
       r.appendChild(button('Remove',async()=>{
@@ -334,12 +412,21 @@ window.__phoneBooks=function(json){
   const list=document.querySelector('#controls .phone-books');if(!list)return;
   list.textContent='';
   if(!items||!items.length){list.appendChild(para('No EPUB files found. Save an EPUB in Downloads or Books, then tap Refresh.',list));return}
-  for(const item of items){
-    const b=button('',()=>openPhoneBook(item));
+  const shelf=document.createElement('div');shelf.className='phone-shelf';list.appendChild(shelf);
+  const cards=items.map(item=>{
+    const card=button('',()=>openPhoneBook(item),'phone-book');
+    const thumb=document.createElement('span');thumb.className='phone-cover';thumb.innerHTML=icon('book-open');
     const title=document.createElement('b');title.textContent=item.title||item.name||'Book';
-    const info=document.createElement('small');info.textContent=[item.folder||'Internal storage',item.size?formatSize(item.size):''].filter(Boolean).join(' · ');
-    b.appendChild(title);b.appendChild(info);list.appendChild(b);
-  }
+    const author=document.createElement('small');author.textContent=item.folder||'Internal storage';
+    const status=document.createElement('small');status.textContent=positionLabel(phoneBookKey(item));
+    card.appendChild(thumb);card.appendChild(title);card.appendChild(author);card.appendChild(status);shelf.appendChild(card);
+    return {item,card,show(preview){
+      if(preview.title)title.textContent=preview.title;
+      if(preview.author)author.textContent=preview.author;
+      if(preview.cover){const image=new Image();image.alt='';image.src=preview.cover;thumb.textContent='';thumb.appendChild(image)}
+    }};
+  });
+  fillPhonePreviews(list,cards);
 };
 window.__phoneBooksError=function(message){
   const list=document.querySelector('#controls .phone-books');if(!list)return;
@@ -730,22 +817,22 @@ async function start(){
   try{
     custom=(await store('dictionaries','getAll')).reverse();const key=load('last-book','sample-alice');
     if(FS_FOLDER){try{pcFolder=(await store('folders','get','pc-books'))||null}catch(e){}}
-    if(key!=='sample-alice'){
-      if(key.indexOf('phone:')===0){
-        const info=load('last-phone',null);
-        if(info&&info.path&&window.AndroidLibrary&&window.AndroidLibrary.granted()){try{initial={book:epub(await readPhoneBook(info.path),info.name||'book.epub'),id:key}}catch(e){}}
-      }else if(key.indexOf('pc:')===0&&pcFolder){
+    if(!window.AndroidLibrary&&key!=='sample-alice'){
+      if(key.indexOf('pc:')===0&&pcFolder){
         const info=load('last-pc',null);
         if(info&&info.rel){try{if(await folderState(pcFolder.handle,false)==='granted'){const f=await pcFile(info.rel);initial={book:epub(f.bytes,f.name),id:key}}}catch(e){}}
       }else{
-        const books=await store('books','getAll'),item=books.find(b=>b.id===key);if(item)initial={book:epub(item.bytes,item.title),id:item.id}
+        const item=await store('books','get',key);if(item&&(!item.format||item.format==='epub'))initial={book:epub(item.bytes,item.title),id:item.id}
       }
     }
   }catch{}
-  openBook(initial?initial.book:sample(),initial?initial.id:'sample-alice');
+  openBook(initial?initial.book:sample(),initial?initial.id:'sample-alice',!window.AndroidLibrary);
+  if(window.AndroidLibrary)libraryPanel();
   wsd.init().catch(()=>{});
   if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'))navigator.serviceWorker.register('./sw.js').then(()=>navigator.serviceWorker.ready).then(()=>toast('Ready for offline use')).catch(()=>toast('Offline web installation failed. Use the standalone HTML or Android app.'));
 }
-window.addEventListener('pagehide',()=>{updateProgress();save('positions',state)});
+window.__saveReadingPosition=saveReadingPosition;
+window.addEventListener('pagehide',saveReadingPosition);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)saveReadingPosition()});
 window.epubReader={lookup,importBook,loadDictionary,wsd,get book(){return book},get custom(){return custom},get loadedShards(){return Array.from(shardCache.keys())}};
 start().catch(error);

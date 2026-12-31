@@ -30,6 +30,7 @@ import org.json.JSONObject;
 /** Local assets only. No INTERNET permission; phone-library files are served locally through shouldInterceptRequest. */
 public class MainActivity extends Activity {
     private WebView web;
+    private boolean lightPage;
     private ValueCallback<Uri[]> picker;
     private static final String PHONE_BOOK_HOST = "phone-books.local";
     private volatile boolean destroyed = false;
@@ -39,9 +40,9 @@ public class MainActivity extends Activity {
         super.onCreate(state);
         web = new WebView(this);
         setContentView(web);
-        getWindow().setStatusBarColor(Color.rgb(246,242,234));
-        getWindow().setNavigationBarColor(Color.rgb(246,242,234));
-        web.setBackgroundColor(Color.rgb(34,34,33));
+        getWindow().setStatusBarColor(Color.BLACK);
+        getWindow().setNavigationBarColor(Color.BLACK);
+        web.setBackgroundColor(Color.BLACK);
         if (Build.VERSION.SDK_INT >= 30) {
             // Pad the WebView past a display cutout/notch, then consume the cutout inset so the page's
             // CSS env(safe-area-inset-*) does not pad the same gap a second time. The padding strip is
@@ -80,7 +81,11 @@ public class MainActivity extends Activity {
                 picker = callback;
                 Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
                 intent.addCategory(Intent.CATEGORY_OPENABLE);
-                intent.setType("*/*");
+                boolean epubPicker = false;
+                for (String type : params.getAcceptTypes()) {
+                    if ("application/epub+zip".equals(type) || ".epub".equals(type)) epubPicker = true;
+                }
+                intent.setType(epubPicker ? "application/epub+zip" : "*/*");
                 intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE);
                 try { startActivityForResult(intent, 40); }
                 catch(Exception e) { picker.onReceiveValue(null); picker=null; Toast.makeText(MainActivity.this,"Install a file picker to open books.",Toast.LENGTH_LONG).show(); }
@@ -100,13 +105,15 @@ public class MainActivity extends Activity {
             if (controller != null) {
                 controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
                 controller.setSystemBarsAppearance(
-                    WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
+                    lightPage ? WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS : 0,
                     WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
                 controller.hide(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
             }
         } else {
             getWindow().getDecorView().setSystemUiVisibility(
                 View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                | (lightPage && Build.VERSION.SDK_INT >= 23 ? View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR : 0)
+                | (lightPage && Build.VERSION.SDK_INT >= 26 ? View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR : 0)
                 | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
                 | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
                 | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
@@ -123,6 +130,11 @@ public class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         if (web != null) web.post(() -> web.evaluateJavascript("window.__androidAccessChanged&&window.__androidAccessChanged()", null));
+    }
+
+    @Override protected void onPause() {
+        if (web != null) web.evaluateJavascript("window.__saveReadingPosition&&window.__saveReadingPosition()", null);
+        super.onPause();
     }
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
@@ -167,7 +179,14 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void setPageColor(String color) {
             final int bg;
             try { bg = Color.parseColor(color); } catch (Exception e) { return; }
-            runOnUiThread(() -> { if (!destroyed && web != null) web.setBackgroundColor(bg); });
+            runOnUiThread(() -> {
+                if (destroyed || web == null) return;
+                lightPage = bg == Color.WHITE;
+                web.setBackgroundColor(bg);
+                getWindow().setStatusBarColor(Build.VERSION.SDK_INT >= 23 ? bg : Color.BLACK);
+                getWindow().setNavigationBarColor(Build.VERSION.SDK_INT >= 26 ? bg : Color.BLACK);
+                applyImmersive();
+            });
         }
 
         @JavascriptInterface public void requestAccess() {

@@ -74,22 +74,52 @@ export function bundled(base64){
   return JSON.parse(strFromU8(gunzipAny(bytes)));
 }
 const tags='p div h1 h2 h3 h4 h5 h6 section article aside figure figcaption strong em b i br hr blockquote sup sub span small pre code table thead tbody tfoot tr th td ol ul li dl dt dd ruby rt rp abbr cite q s u a bdi bdo'.split(' ');
+function packagePath(container){return attr(all(parse(container),'rootfile')[0],'full-path')}
+function coverPath(opf,root){
+  const items=all(opf,'item');
+  const legacyId=attr(all(opf,'meta').find(m=>attr(m,'name')==='cover'),'content');
+  const cover=items.find(item=>attr(item,'properties').split(/\s+/).includes('cover-image'))||
+    (legacyId&&items.find(item=>attr(item,'id')===legacyId));
+  return cover?path(root,attr(cover,'href').split('#')[0]):'';
+}
+export async function epubPreview(bytes,filename){
+  // Read only the package, metadata and cover entries. Chapters are loaded when the book opens.
+  const entry=(name,limit)=>unzipSync(bytes,{filter:file=>file.name===name&&file.originalSize<=limit})[name];
+  const root=packagePath(entry('META-INF/container.xml',64*1024));
+  const opf=parse(entry(root,2*1024*1024));
+  const preview={title:text(all(opf,'title')[0])||filename,author:text(all(opf,'creator')[0]),cover:''};
+  const cover=coverPath(opf,root);
+  const url=cover&&image(entry(cover,8*1024*1024));
+  if(!url)return preview;
+  try{
+    const img=await new Promise((resolve,reject)=>{
+      const thumbnail=new Image();
+      thumbnail.onload=()=>resolve(thumbnail);thumbnail.onerror=reject;thumbnail.src=url;
+    });
+    const scale=Math.min(1,168/img.naturalWidth,240/img.naturalHeight);
+    const canvas=document.createElement('canvas');
+    canvas.width=Math.max(1,Math.round(img.naturalWidth*scale));
+    canvas.height=Math.max(1,Math.round(img.naturalHeight*scale));
+    canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);
+    preview.cover=canvas.toDataURL('image/png');
+  }catch(e){}finally{URL.revokeObjectURL(url)}
+  return preview;
+}
 export function epub(bytes,filename){
   const files=unpack(bytes,n=>!/(?:\.(?:css|js|otf|ttf|woff2?|mp[34])|\/)$/i.test(n));
-  const root=attr(all(parse(files['META-INF/container.xml']),'rootfile')[0],'full-path');
+  const root=packagePath(files['META-INF/container.xml']);
   const opf=parse(files[root]);
   const title=text(all(opf,'title')[0])||filename,author=text(all(opf,'creator')[0]);
   const manifest=new Map(), names=new Map(), links=[];
-  let nav,ncx,cover;
+  let nav,ncx;
   for(const item of all(opf,'item')){
     const file=path(root,attr(item,'href').split('#')[0]);
     const props=attr(item,'properties').split(/\s+/);
     if(props.includes('nav'))nav=file;
-    if(props.includes('cover-image'))cover=file;
     if(attr(item,'media-type').includes('ncx'))ncx=file;
     manifest.set(attr(item,'id'),file);
   }
-  if(!cover)cover=manifest.get(attr(all(opf,'meta').find(m=>attr(m,'name')==='cover'),'content'));
+  const cover=coverPath(opf,root);
   const spine=all(opf,'itemref').map(r=>manifest.get(attr(r,'idref'))).filter(n=>n&&files[n]);
   if(!spine.length)throw Error('No readable chapters found.');
   if(files[nav]){

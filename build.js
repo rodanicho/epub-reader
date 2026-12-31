@@ -10,7 +10,7 @@ async function main(){
   for(const id of 'book-open panel-left search bookmark book-marked book-a chevron-left chevron-right folder-open x trash-2 library'.split(' ')){
     icons[id] = txt(`node_modules/lucide-static/icons/${id}.svg`).replace(/^[^<]*<!--.*-->/,'').replace('stroke-width="2"','stroke-width="1.8"');
   }
-  const logo = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512"><rect width="512" height="512" rx="98" fill="#a14c32"/><g transform="translate(76 76) scale(15)">${icons['book-open'].replace(/<svg[^>]+>/,'<g fill="none" stroke="#fff6df" stroke-linejoin="round" stroke-width="1.7">').replace('</svg>','</g>')}</g></svg>`);
+  const logo = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512"><rect width="512" height="512" rx="98" fill="#555"/><g transform="translate(76 76) scale(15)">${icons['book-open'].replace(/<svg[^>]+>/,'<g fill="none" stroke="#fff" stroke-linejoin="round" stroke-width="1.7">').replace('</svg>','</g>')}</g></svg>`);
   for(const size of [192,512]) await sharp(logo).resize(size).png().toFile(`${output}/${size}.png`);
   const pixels=await sharp('data/rabbit.jpg').extract({left:100,top:30,width:450,height:425}).greyscale().raw().toBuffer();
   const bitmap=Buffer.alloc(pixels.length*4);
@@ -63,7 +63,7 @@ async function main(){
   let html=txt('src/index.html').replace('/*CSS*/',()=>fonts+txt('src/style.css')).replace('/*APP*/',()=>`var assets=${JSON.stringify({icons,alice,rabbit,licenses,count,wsd:wsdMeta}).replace(/</g,'\\u003c')};\n`+bundle.outputFiles[0].text).replace('DICTIONARY_DATA',()=>shardTags).replace('WSD_DATA',()=>wsdTags);
   save('release/epub-reader.html',html);
   save(`${output}/index.html`,html.replace('<!--web-->','<link rel="manifest" href="manifest.webmanifest"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="default"><link rel="apple-touch-icon" href="192.png">'));
-  save(`${output}/manifest.webmanifest`,JSON.stringify({name:'epub-reader',short_name:'epub-reader',display:'standalone',start_url:'./index.html',theme_color:'#a14c32',background_color:'#fcfaf6',icons:[192,512].map(n=>({src:n+'.png',sizes:n+'x'+n,type:'image/png'}))}));
+  save(`${output}/manifest.webmanifest`,JSON.stringify({name:'epub-reader',short_name:'epub-reader',display:'standalone',start_url:'./index.html',theme_color:'#000000',background_color:'#000000',icons:[192,512].map(n=>({src:n+'.png',sizes:n+'x'+n,type:'image/png'}))}));
   save(`${output}/sw.js`,txt('src/sw.js').replace('VERSION',require('crypto').createHash('sha256').update(html).digest('hex').slice(0,12)));
   save('release/epub-reader-web.zip',zipSync(Object.fromEntries(fs.readdirSync(output).map(f=>[f,fs.readFileSync(output+'/'+f)]))));
   console.log('Built offline reader and web package',html.length,'('+shardIds.length+' dictionary shards, '+count+' words)');

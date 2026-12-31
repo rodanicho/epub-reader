@@ -4,6 +4,8 @@ Read DRM-free EPUB books offline on Android or in a desktop browser. Tap or high
 
 **[Download the Android APK](https://github.com/rodanicho/epub-reader/releases/latest/download/epub-reader.apk)** and open it on your phone to install. The app needs no internet connection or model download.
 
+On Android, choose **Allow access** in the library to browse EPUBs already on your phone. Tap a cover to open a book in place, or use **Continue reading** to return to your last book. The reader saves your place in each book automatically.
+
 ## How to use it
 
 1. **Show the controls** by tapping or clicking an empty page margin. Tap or click again to hide them.
@@ -11,7 +13,7 @@ Read DRM-free EPUB books offline on Android or in a desktop browser. Tap or high
 3. **Look up a word** by tapping it on your phone or highlighting it on desktop. To select a phrase on your phone, press and hold. Tap or click outside the definition to close it.
 4. **Change chapters** by swiping left or right on your phone or using the arrow keys on desktop.
 
-Use the controls to search the book, add bookmarks, or adjust the theme, font size, and line spacing. Reading progress is saved locally. Keep your original EPUB files as backups.
+Use the controls to search the book, add bookmarks, or adjust font size and line spacing. The theme switch changes between pure white and black backgrounds with grey accents. Reading progress is saved locally. Keep your original EPUB files as backups.
 
 ## Desktop setup
 
