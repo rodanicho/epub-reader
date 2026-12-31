@@ -162,13 +162,36 @@ async function main() {
       window.__saveReadingPosition();
       const positions = JSON.parse(localStorage.getItem('positions'));
       const key = Object.keys(positions).find((name) => name.startsWith('book-'));
-      return { top: scroll.scrollTop, savedTop: positions[key].top, savedChapter: positions[key].chapter, key, lastBook: JSON.parse(localStorage.getItem('last-book')) };
+      return {
+        top: scroll.scrollTop,
+        savedTop: positions[key].top,
+        savedChapter: positions[key].chapter,
+        savedWidth: positions[key].width,
+        savedRatio: positions[key].ratio,
+        width: scroll.clientWidth,
+        height: scroll.clientHeight,
+        max: scroll.scrollHeight - scroll.clientHeight,
+        key,
+        lastBook: JSON.parse(localStorage.getItem('last-book'))
+      };
     });
     assert.ok(before.top > 100, 'the second chapter scrolls');
     assert.equal(before.savedChapter, 1);
     assert.equal(before.lastBook, before.key);
     assert.ok(Math.abs(before.savedTop - before.top) <= 1);
 
+    const preClose = await page.evaluate(() => {
+      const scroll = document.getElementById('scroll');
+      return {
+        top: scroll.scrollTop,
+        width: scroll.clientWidth,
+        height: scroll.clientHeight,
+        max: scroll.scrollHeight - scroll.clientHeight,
+        expanded: document.body.classList.contains('expanded'),
+        chromeHidden: document.body.classList.contains('chrome-hidden'),
+        positions: localStorage.getItem('positions')
+      };
+    });
     await app.close();
     app = null;
 
@@ -199,7 +222,7 @@ async function main() {
           lastBook: localStorage.getItem('last-book')
         };
       });
-      console.error('Restore state:', JSON.stringify(state), 'expected:', JSON.stringify(before));
+      console.error('Restore state:', JSON.stringify(state), 'expected:', JSON.stringify(before), 'preClose:', JSON.stringify(preClose));
       throw error;
     }
     assert.match(await page2.locator('#page h1').textContent(), /The end/, 'the saved chapter is restored on launch');

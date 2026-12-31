@@ -4,7 +4,7 @@ Read DRM-free EPUB books offline on Windows, Linux, and Android. Tap or highligh
 
 **Download:** [Windows installer](https://github.com/rodanicho/epub-reader/releases/latest/download/epub-reader-windows-setup.exe) · [Windows portable](https://github.com/rodanicho/epub-reader/releases/latest/download/epub-reader-windows-portable.exe) · [Linux AppImage](https://github.com/rodanicho/epub-reader/releases/latest/download/epub-reader-linux-x86_64.AppImage) · [Linux .deb](https://github.com/rodanicho/epub-reader/releases/latest/download/epub-reader-linux-amd64.deb) · [Linux tar.gz](https://github.com/rodanicho/epub-reader/releases/latest/download/epub-reader-linux-x64.tar.gz) · [Android APK](https://github.com/rodanicho/epub-reader/releases/latest/download/epub-reader.apk)
 
-The dictionary is bundled with every app, so definitions work offline. The desktop packages are not code-signed yet, so Windows SmartScreen may ask you to confirm the app. On Linux, make the AppImage executable (`chmod +x`) and run it, install the `.deb`, or extract the tarball. On Android, open the APK to install.
+The dictionary is bundled with every app, so definitions work offline. Desktop downloads are 64-bit builds and are not code-signed yet, so Windows SmartScreen may ask you to confirm the app. On Linux, make the AppImage executable (`chmod +x`) and run it (use `--appimage-extract-and-run` if FUSE is unavailable), install the `.deb`, or extract the tarball. On Android, open the APK to install.
 
 ## How to use it
 
