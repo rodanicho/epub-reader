@@ -1,25 +1,143 @@
 {
   "name": "epub-reader",
-  "version": "1.0.0",
-  "description": "",
+  "productName": "epub-reader",
+  "version": "1.5.0",
+  "description": "Offline EPUB reader with built-in context-aware definitions and saved reading progress.",
+  "main": "desktop/main.js",
   "scripts": {
     "build": "node build.js",
     "android": "node build.js && node android/build.js",
     "icons": "node android/make-icons.js",
-    "test": "node test.js"
+    "icons:desktop": "node desktop/make-icons.js",
+    "desktop": "node build.js && electron .",
+    "desktop:win": "node build.js && electron-builder --win --x64 --publish never",
+    "desktop:linux": "node build.js && electron-builder --linux --x64 --publish never",
+    "test": "node test.js",
+    "test:desktop": "node build.js && node desktop/test.js"
   },
-  "keywords": [],
-  "author": "",
+  "keywords": [
+    "epub",
+    "reader",
+    "offline",
+    "dictionary",
+    "electron"
+  ],
+  "author": {
+    "name": "rodanicho",
+    "email": "rodanicho@users.noreply.github.com"
+  },
+  "homepage": "https://github.com/rodanicho/epub-reader",
   "license": "GPL-2.0-only",
   "type": "commonjs",
-  "dependencies": {
+  "devDependencies": {
     "@fontsource-variable/dm-sans": "^5.3.1",
     "@fontsource-variable/lora": "^5.3.1",
     "@fontsource-variable/source-serif-4": "^5.3.2",
+    "electron": "^45.8.3",
+    "electron-builder": "^26.18.0",
     "esbuild": "^0.28.2",
     "fflate": "^0.8.4",
     "lucide-static": "^1.91.0",
     "playwright-core": "^1.66.0",
     "sharp": "^0.35.6"
+  },
+  "build": {
+    "appId": "local.epub.reader",
+    "productName": "epub-reader",
+    "copyright": "Copyright © 2026 rodanicho",
+    "asar": true,
+    "npmRebuild": false,
+    "electronLanguages": [
+      "en-US"
+    ],
+    "directories": {
+      "output": "release/desktop",
+      "buildResources": "desktop/assets"
+    },
+    "files": [
+      "desktop/main.js",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "release/epub-reader.html",
+        "to": "epub-reader.html"
+      },
+      {
+        "from": "desktop/assets/icon.ico",
+        "to": "icon.ico"
+      },
+      {
+        "from": "desktop/assets/icons",
+        "to": "icons"
+      },
+      {
+        "from": "LICENSE",
+        "to": "LICENSE.txt"
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "desktop/assets/icon.ico",
+      "executableName": "epub-reader",
+      "requestedExecutionLevel": "asInvoker"
+    },
+    "nsis": {
+      "artifactName": "epub-reader-windows-setup.${ext}",
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "epub-reader",
+      "uninstallDisplayName": "epub-reader ${version}",
+      "deleteAppDataOnUninstall": false,
+      "runAfterFinish": true
+    },
+    "portable": {
+      "artifactName": "epub-reader-windows-portable.${ext}"
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb",
+        "tar.gz"
+      ],
+      "icon": "desktop/assets/icons",
+      "category": "Office",
+      "synopsis": "Offline EPUB reader",
+      "description": "Read DRM-free EPUB books offline, with built-in context-aware definitions and saved reading progress.",
+      "maintainer": "rodanicho <rodanicho@users.noreply.github.com>",
+      "vendor": "rodanicho",
+      "executableName": "epub-reader",
+      "artifactName": "epub-reader-linux-${arch}.${ext}",
+      "desktop": {
+        "entry": {
+          "Name": "epub-reader",
+          "Comment": "Offline EPUB reader with built-in definitions",
+          "Categories": "Office;Education;",
+          "StartupWMClass": "epub-reader"
+        }
+      }
+    },
+    "appImage": {
+      "artifactName": "epub-reader-linux-x86_64.${ext}"
+    },
+    "deb": {
+      "artifactName": "epub-reader-linux-amd64.${ext}"
+    }
   }
 }

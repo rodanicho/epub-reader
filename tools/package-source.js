@@ -1,6 +1,6 @@
 const fs=require('node:fs'),path=require('node:path'),{zipSync}=require('fflate');
 const root=path.resolve(__dirname,'..');
-const paths=['src','data','build.js','package.json','package-lock.json','README.md','LICENSE','.gitignore','test.js','verify-chrome.js','android/MainActivity.java','android/AndroidManifest.xml','android/build.js','tools/finish-image.ps1','tools/create-test-device.ps1','tools/repair-sdk-metadata.ps1','tools/enable-emulator-acceleration.ps1','tools/check-emulator.js','tools/boot-test.js','tools/package-source.js','tools/repo.xml','tools/google-images.xml'];
+const paths=['src','data','desktop','.github/workflows/desktop.yml','build.js','package.json','package-lock.json','README.md','LICENSE','.gitignore','test.js','verify-chrome.js','android/MainActivity.java','android/AndroidManifest.xml','android/build.js','tools/finish-image.ps1','tools/create-test-device.ps1','tools/repair-sdk-metadata.ps1','tools/enable-emulator-acceleration.ps1','tools/check-emulator.js','tools/boot-test.js','tools/package-source.js','tools/repo.xml','tools/google-images.xml'];
 const entries={};
 function add(relative){
   if(relative.endsWith('.pem'))return;
