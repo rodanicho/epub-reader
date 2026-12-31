@@ -55,6 +55,10 @@ jobs:
           test -f release/desktop/linux-unpacked/resources/epub-reader.html
           test -f release/desktop/linux-unpacked/resources/icons/256x256.png
           dpkg-deb --info release/desktop/epub-reader-linux-amd64.deb
+          rm -rf /tmp/epub-deb
+          dpkg-deb -x release/desktop/epub-reader-linux-amd64.deb /tmp/epub-deb
+          test -f /tmp/epub-deb/opt/epub-reader/resources/epub-reader.html
+          cat /tmp/epub-deb/usr/share/applications/local.epub.reader.desktop
           dpkg-deb --contents release/desktop/epub-reader-linux-amd64.deb | awk 'NR <= 16'
           tar -tzf release/desktop/epub-reader-linux-x64.tar.gz | awk 'NR <= 8'
       - name: Smoke test packaged desktop app

@@ -19,6 +19,10 @@ if (process.env.EPUB_READER_USER_DATA) {
   app.setPath('userData', path.resolve(process.env.EPUB_READER_USER_DATA));
 }
 
+// Match the installed .desktop file name so Linux desktops associate the
+// running window with the app icon and launcher entry.
+if (process.platform === 'linux') app.setDesktopName(APP_ID);
+
 protocol.registerSchemesAsPrivileged([{
   scheme: 'app',
   privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true },

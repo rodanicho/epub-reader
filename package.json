@@ -1,6 +1,7 @@
 {
   "name": "epub-reader",
   "productName": "epub-reader",
+  "desktopName": "local.epub.reader",
   "version": "1.5.0",
   "description": "Offline EPUB reader with built-in context-aware definitions and saved reading progress.",
   "main": "desktop/main.js",
@@ -123,13 +124,14 @@
       "maintainer": "rodanicho <rodanicho@users.noreply.github.com>",
       "vendor": "rodanicho",
       "executableName": "epub-reader",
+      "syncDesktopName": true,
       "artifactName": "epub-reader-linux-${arch}.${ext}",
       "desktop": {
         "entry": {
           "Name": "epub-reader",
           "Comment": "Offline EPUB reader with built-in definitions",
           "Categories": "Office;Education;",
-          "StartupWMClass": "epub-reader"
+          "StartupWMClass": "local.epub.reader"
         }
       }
     },

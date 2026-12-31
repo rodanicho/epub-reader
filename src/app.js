@@ -136,7 +136,7 @@ function showChapter(index,ratio=0,anchor='',position=null){
   const restore=()=>{
     if(view!==chapterView||Math.abs(scroll.scrollTop-restoredTop)>2)return;
     if(anchor){const node=Array.from($('page').querySelectorAll('[data-anchor]')).find(n=>n.dataset.anchor===anchor);if(node)node.scrollIntoView()}
-    else if(position&&Number.isFinite(position.top)&&position.width===scroll.clientWidth)scroll.scrollTop=position.top;
+    else if(position&&Number.isFinite(position.top)&&Number.isFinite(position.width)&&Math.abs(position.width-scroll.clientWidth)<=2)scroll.scrollTop=position.top;
     else scroll.scrollTop=Math.max(0,ratio)*(scroll.scrollHeight-scroll.clientHeight);
     restoredTop=scroll.scrollTop;
     saveReadingPosition();
